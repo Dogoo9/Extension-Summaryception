@@ -11,6 +11,7 @@ import {
     SUPERSEDED_SYSTEM_PROMPT,
     TUNING,
     defaultSettings,
+    upgradeBuiltInPrompt,
 } from './constants.js';
 import {
     state,
@@ -60,6 +61,7 @@ import {
 import {
     assembleSummaryBlock,
     getInjectionDepthValue,
+    measureInjection,
     updateInjection,
     updateInjectionDebugOverlay,
 } from './injection.js';
@@ -107,6 +109,7 @@ function updateUI() {
         $('#sc_injection_depth').val(getInjectionDepthValue(s));
         $('#sc_injection_depth_val').text(getInjectionDepthValue(s));
         $('#sc_injection_role').val(s.injectionRole || defaultSettings.injectionRole);
+        $('#sc_keyword_recall').prop('checked', Boolean(s.keywordRecall));
         $('#sc_injection_scan').prop('checked', Boolean(s.injectionScan));
         if (s.summarizerSystemPrompt === SUPERSEDED_SYSTEM_PROMPT) {
             s.summarizerSystemPrompt = SUMMARIZER_SYSTEM_PROMPT;
@@ -182,9 +185,7 @@ function updateUI() {
         }
         $('#sc_layer_stats').html(statsHtml);
 
-        const preview = assembleSummaryBlock();
-        $('#sc_preview').val(preview || '(empty — no summaries yet)');
-        updateInjectionInspector(preview);
+        updateInjectionInspector(s.enabled ? assembleSummaryBlock() : '');
 
         updateProcessingUI();
         renderCustomPromptSlots();
@@ -213,6 +214,8 @@ function updateInjectionInspector(preview = assembleSummaryBlock()) {
     const s = getSettings();
     const registered = SillyTavern.getContext().extensionPrompts?.[MODULE_NAME];
     const registeredValue = registered?.value || '';
+    const empty = state.registeredInjectionReport?.omittedSnippets ? '(empty — budget cannot fit a complete snippet)' : '(empty — no summaries yet)';
+    $('#sc_preview').val(preview || (s.enabled ? empty : '(disabled)'));
     const matches = registeredValue === String(preview || '');
     const positionLabel = INJECTION_POSITION_LABELS[s.injectionPosition] || 'Prompt';
     const html = [
@@ -221,8 +224,9 @@ function updateInjectionInspector(preview = assembleSummaryBlock()) {
         `<div class="sc-layer-stat">📏 Preview: <strong>${(preview || '').length}</strong> chars / ~${estimateTokens(preview)} tokens · Registered: <strong>${registeredValue.length}</strong> chars / ~${estimateTokens(registeredValue)} tokens</div>`,
         (() => {
             const report = state.registeredInjectionReport;
-            return report ? `<div class="sc-layer-stat">Budget: ${escapeHtml(report.meterLabel)}${report.measuredTokens != null ? ` · measured injection: ${report.measuredTokens} tokens` : ''}. Omitted from injection: ${report.omittedSnippets} snippets (still stored).</div>` : '';
+            return report ? `<div class="sc-layer-stat">Budget: ${escapeHtml(report.meterLabel)}${report.measuredTokens != null ? ` · measured injection: ${report.measuredTokens} tokens` : ''}. Omitted from injection: ${report.omittedSnippets} snippets (still stored).${s.keywordRecall ? ` Keyword matches included: ${report.keywordMatches || 0}.` : ''}</div>` : '';
         })(),
+        `<div class="sc-hint sc-prompt-check">${escapeHtml(state.promptCheck)}</div>`,
         registered && typeof registered === 'object'
             ? `<details><summary>Raw registered extension prompt object</summary><pre>${escapeHtml(JSON.stringify(registered, null, 2))}</pre></details>`
             : '',
@@ -487,18 +491,27 @@ function bindUIEvents() {
         updateUI();
     });
 
+    $('#sc_keyword_recall').on('change', function () {
+        getSettings().keywordRecall = $(this).prop('checked');
+        saveSettings();
+        updateInjection();
+    });
+
     $('#sc_injection_scan').on('change', function () {
         getSettings().injectionScan = $(this).prop('checked');
         saveSettings();
         updateInjection();
     });
 
-    $('#sc_test_injection').on('click', function () {
-        const hadSummary = updateInjection();
+    $('#sc_test_injection').on('click', async function () {
+        await measureInjection();
         const ctx = SillyTavern.getContext();
         const registered = ctx.extensionPrompts?.[MODULE_NAME];
-        if (!hadSummary || !registered?.value) {
-            toastr.warning('No Summaryception summary is currently available to inject. Create or import a summary first.', 'Summaryception', { timeOut: TUNING.toastLonger });
+        if (!registered?.value) {
+            const reason = !getSettings().enabled ? 'Summaryception is disabled.'
+                : state.registeredInjectionReport?.omittedSnippets ? 'No complete snippet fits. Increase the memory budget or shorten the wrapper.'
+                    : 'No Summaryception summary is currently available to inject. Create or import a summary first.';
+            toastr.warning(reason, 'Summaryception', { timeOut: TUNING.toastLonger });
             return;
         }
         const positionLabel = INJECTION_POSITION_LABELS[getSettings().injectionPosition] || 'Prompt';

@@ -10,7 +10,7 @@ export function createMeter(settings, countTokens) {
                     n.catch(() => {});
                     throw new Error('Async tokenizer requires generation-time measurement');
                 }
-                if (!Number.isFinite(n) || n < 0) throw new Error('Tokenizer unavailable');
+                if (!Number.isFinite(n) || n < 0 || (text && n === 0)) throw new Error('Tokenizer unavailable');
                 return Math.ceil(n);
             };
             count('Summaryception');
@@ -25,8 +25,30 @@ export function wrapMemory(template, summary) {
     return text.includes('{{summary}}') ? text.replaceAll('{{summary}}', () => summary) : `${text}\n${summary}`.trim();
 }
 
-// Pinned items, then newest items up to half the budget, then the deepest layer
-// oldest-first, then any remaining newest items. Returned in chronological order.
+// Exact word matches, weighted toward terms that occur in fewer memories.
+// Score active snippets only. Neither the query nor the scores are persisted.
+export function rankKeywordMatches(items, query) {
+    const words = text => new Set(text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
+    const terms = words(String(query || '').slice(-2000));
+    const common = new Set('the and that this what who how where when why with for from you your was were have has had did does are can could would should about tell remember again'.split(' '));
+    for (const word of common) terms.delete(word);
+    if (!terms.size) return;
+    const hits = new Map();
+    for (const item of items) {
+        for (const word of words(item.text)) {
+            if (!terms.has(word)) continue;
+            if (!hits.has(word)) hits.set(word, []);
+            hits.get(word).push(item);
+        }
+    }
+    for (const matches of hits.values()) {
+        if (matches.length === items.length) continue;
+        for (const item of matches) item.score = (item.score || 0) + 1 / matches.length;
+    }
+}
+
+// Pins, newest, up to two keyword matches, then the usual recency reserve
+// and deepest layer. Return selected snippets in chronological order.
 export function selectWithRecencyReserve(items, budget, measure) {
     const chronological = order => [...order].sort((a, b) => a.order - b.order);
     const selected = new Set();
@@ -42,23 +64,33 @@ export function selectWithRecencyReserve(items, budget, measure) {
     const newest = [...unpinned].reverse();
     // The newest item may use the whole budget, so it is never crowded out by the reserve limit.
     if (newest.length) tryAdd(newest[0], budget);
+    const matches = newest.slice(1).filter(item => item.score > 0).sort((a, b) => b.score - a.score);
+    let recalled = 0;
+    for (const item of matches) {
+        if (tryAdd(item, budget) && ++recalled === 2) break;
+    }
     for (const item of newest.slice(1)) if (!tryAdd(item, budget / 2)) break;
     for (const item of unpinned) if (item.canonical) tryAdd(item, budget);
     for (const item of newest) tryAdd(item, budget);
     return chronological(selected);
 }
 
-export function assembleBudgetedMemory({ narrative, template, meter }) {
-    const items = narrative
+function memoryItems(narrative) {
+    return narrative
         .map((entry, i) => (typeof entry === 'string' ? { text: entry, order: i } : entry))
         .filter(item => String(item.text).trim())
         .map(item => ({ ...item, text: String(item.text).trim() }));
+}
+
+export function assembleBudgetedMemory({ narrative, template, meter }) {
+    const items = memoryItems(narrative);
     const body = list => list.map(item => item.text).join('\n');
     const selected = selectWithRecencyReserve(items, meter.budget, list => meter.count(wrapMemory(template, body(list))));
     return {
         text: selected.length ? wrapMemory(template, body(selected)) : '',
         // The current-state block is not a snippet; leave it out of the count.
         omittedSnippets: narrative.filter(entry => !entry?.state).length - selected.filter(item => !item.state).length,
+        keywordMatches: selected.filter(item => item.score > 0).length,
         meterLabel: meter.label,
     };
 }
@@ -74,21 +106,49 @@ export async function assembleBudgetedMemoryAsync(options, countTokens) {
         if (!text) return 0;
         if (cache.has(text)) return cache.get(text);
         const result = await countTokens(text);
-        if (!Number.isFinite(result) || result < 0) throw new Error('Invalid token count');
+        if (!Number.isFinite(result) || result <= 0) throw new Error('Invalid token count');
         cache.set(text, Math.ceil(result));
         return Math.ceil(result);
     };
+    const entries = memoryItems(options.narrative);
+    const newest = [...entries].sort((a, b) => b.order - a.order);
+    const priority = entries.find(item => item.pinned) || newest[0];
     try {
+        // Don't let a pessimistic estimate displace the first pin or newest
+        // memory with an unrelated short item when the priority item fits.
+        if (priority) {
+            const first = wrapMemory(options.template, priority.text);
+            const estimate = options.meter.count(first);
+            if (estimate > budget && await count(first) <= budget) trialBudget = estimate;
+        }
         for (let attempt = 0; attempt < 8; attempt++) {
             const report = assembleBudgetedMemory({ ...options, meter: { ...options.meter, budget: trialBudget } });
+            if (!report.text) break;
             const total = await count(report.text);
             if (total <= budget) return { ...report, meterLabel: 'tokens (active tokenizer)', measuredTokens: total };
             trialBudget = Math.max(0, Math.floor(trialBudget * budget / total * 0.9));
         }
+        // A pessimistic estimate or a steep shrink can exclude even the
+        // last fitting item. Probe actual wrapped singletons before giving up.
+        // Bound tokenizer round trips even for very large imported banks.
+        const candidates = new Set([
+            ...entries.filter(item => item.pinned), ...newest.slice(0, 1),
+            ...newest.filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, 2),
+            ...entries.sort((a, b) => a.text.length - b.text.length),
+        ]);
+        for (const item of [...candidates].slice(0, 8)) {
+            const text = wrapMemory(options.template, item.text.trim());
+            const total = await count(text);
+            if (total <= budget) return {
+                text, omittedSnippets: entries.filter(entry => !entry.state && entry !== item).length,
+                keywordMatches: item.score > 0 ? 1 : 0, meterLabel: 'tokens (active tokenizer)', measuredTokens: total,
+            };
+        }
         return { text: '', omittedSnippets: options.narrative.filter(entry => !entry?.state).length,
             meterLabel: 'tokens (active tokenizer)', measuredTokens: 0 };
     } catch {
-        const fallback = assembleBudgetedMemory(options);
+        // A later failure must not reinstate a block already measured over budget.
+        const fallback = assembleBudgetedMemory({ ...options, meter: { ...options.meter, budget: Math.min(budget, trialBudget) } });
         return { ...fallback, meterLabel: `${options.meter.label}; tokenizer unavailable` };
     }
 }

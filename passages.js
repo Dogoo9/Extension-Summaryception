@@ -138,7 +138,7 @@ function buildFullContext(downToLayer = 0) {
     for (let i = deepest; i >= downToLayer; i--) {
         for (const sn of store.layers[i] || []) {
             const text = snippetText(sn).trim();
-            if (text) candidates.push({ text, order: candidates.length, canonical: i === deepest });
+            if (text) candidates.push({ text, order: candidates.length, pinned: Boolean(sn.pinned), canonical: i === deepest });
         }
     }
     const measure = list => list.reduce((sum, item) => sum + item.text.length + 1, -1);

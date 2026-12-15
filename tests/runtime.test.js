@@ -594,6 +594,7 @@ test('pinned snippets are selected first for the injection budget', () => {
     assert.equal(r.api.assembleSummaryBlock(), 'Deep history line.\nNewest event.');
     store.layers[0][0].pinned = true; r.api.invalidateContextCache(store);
     assert.equal(r.api.assembleSummaryBlock(), 'Pinned fact.\nNewest event.');
+    assert.equal(r.api.buildFullContext(), 'Pinned fact.\nNewest event.');
 });
 
 test('imports validate and replace the archive', () => {
@@ -920,4 +921,106 @@ test('memory database shows, edits and escapes the state', async () => {
     await wait(0);
     assert.equal(r.api.getChatStore().stateHistory.at(-1).text, 'Where/when: Market');
     doc.querySelector('.sc-db-overlay')?.scClose?.();
+});
+
+test('measured memory survives regeneration and UI refresh without blocking sync tokenization', async () => {
+    const r = runtime({ contextBudget: 20, injectionTemplate: '{{summary}}' }, true);
+    await r.ready;
+    r.addTurns(2);
+    const store = r.api.getChatStore();
+    store.layers = [['Old history fills the window', 'Recent event']];
+    let syncCalls = 0;
+    r.ctx.getTokenCount = () => { syncCalls++; return 1; };
+    r.ctx.getTokenCountAsync = async text => text.length;
+    await r.ctx.eventSource.emit('GENERATION_STARTED', 'regenerate');
+    assert.equal(r.ctx.extensionPrompts.summaryception.value, 'Recent event');
+    r.ctx.chat.pop();
+    await r.ctx.eventSource.emit('MESSAGE_DELETED', r.ctx.chat.length);
+    assert.equal(r.ctx.extensionPrompts.summaryception.value, 'Recent event');
+    assert.equal(r.$('#sc_preview').val(), 'Recent event');
+    assert.match(r.$('#sc_injection_inspector').text(), /matches preview: yes/);
+    assert.equal(syncCalls, 0);
+    store.layers[0][1].text = 'Updated';
+    r.api.updateInjection();
+    assert.match(r.ctx.extensionPrompts.summaryception.value, /Updated/);
+});
+
+test('test injection measures the wrapper and explains empty budgets and disabled injection', async () => {
+    const r = runtime({ contextBudget: 8, injectionTemplate: '<h>{{summary}}</h>' });
+    r.api.bindUIEvents();
+    r.api.getChatStore().layers = [['Hi']];
+    r.ctx.getTokenCountAsync = async text => text.length;
+    await r.click('sc_test_injection');
+    assert.equal(r.ctx.extensionPrompts.summaryception.value, '');
+    assert.match(r.messages.at(-1).text, /budget/);
+    assert.match(r.$('#sc_injection_inspector').text(), /Omitted from injection: 1/);
+    r.$('#sc_context_budget').val(9).trigger('change');
+    await r.click('sc_test_injection');
+    assert.equal(r.ctx.extensionPrompts.summaryception.value, '<h>Hi</h>');
+    assert.equal(r.$('#sc_preview').val(), '<h>Hi</h>');
+    r.api.getSettings().enabled = false;
+    await r.click('sc_test_injection');
+    assert.match(r.messages.at(-1).text, /disabled/);
+    assert.equal(r.ctx.extensionPrompts.summaryception.value, '');
+});
+
+test('keyword recall uses the just-sent message, preserves pins and ignores other banks and hidden messages', async () => {
+    const r = runtime({ contextBudget: 22, contextBudgetUnit: 'characters', injectionTemplate: '{{summary}}', separateMemoryByCharacterCard: true }, true);
+    await r.ready;
+    r.api.getChatStore().layers = [['opal secret']];
+    r.ctx.characterId = 1;
+    const store = r.api.getChatStore();
+    store.layers = [['Old bridge', 'Opal vault', 'Near tower', 'New harbor']];
+    await r.ctx.eventSource.emit('GENERATION_STARTED', 'normal');
+    assert.equal(r.ctx.extensionPrompts.summaryception.value, 'Old bridge\nNew harbor');
+    r.$('#sc_keyword_recall').prop('checked', true).trigger('change');
+    r.ctx.chat.push({ is_user: true, mes: 'Where was the OPAL?' });
+    await r.ctx.eventSource.emit('MESSAGE_SENT', 0);
+    assert.equal(r.ctx.extensionPrompts.summaryception.value, 'Opal vault\nNew harbor');
+    assert.match(r.$('#sc_injection_inspector').text(), /Keyword matches included: 1/);
+    r.ctx.chat.push({ is_user: true, mes: 'tower', is_system: true });
+    r.api.updateInjection();
+    assert.equal(r.ctx.extensionPrompts.summaryception.value, 'Opal vault\nNew harbor');
+    store.layers[0][2].pinned = true;
+    r.api.updateInjection();
+    assert.equal(r.ctx.extensionPrompts.summaryception.value, 'Near tower\nNew harbor');
+});
+
+test('enabling per-card memory keeps archive, current state and last batch', () => {
+    const r = runtime({ stateBlockEnabled: true });
+    const store = r.api.getChatStore();
+    store.layers = [['History']];
+    store.archive = [{ text: 'Original detail', layer: 0 }];
+    store.stateHistory = [{ text: 'At the bridge', through: 1 }];
+    store.lastBatch = { range: [0, 1] };
+    r.api.getSettings().separateMemoryByCharacterCard = true;
+    const migrated = r.api.getChatStore();
+    assert.equal(migrated.archive[0].text, 'Original detail');
+    assert.deepEqual(migrated.lastBatch.range, [0, 1]);
+    assert.match(r.api.assembleSummaryBlock(), /At the bridge/);
+});
+
+test('assembled prompt check handles text, chat and multipart content, ignores dry runs and resets on change', async () => {
+    const r = runtime({ injectionTemplate: '{{summary}}', injectionDebugOverlay: true }, true);
+    await r.ready;
+    const store = r.api.getChatStore();
+    store.layers = [['Old bridge', 'New harbor']];
+    r.api.updateInjection();
+    const status = () => r.$('.sc-prompt-check').text();
+    for (const prompt of ['Story: Old bridge\n\nNew harbor', [{ content: 'Old bridge New harbor' }],
+        [{ content: [{ type: 'text', text: 'Old bridge New harbor' }] }]]) {
+        await r.ctx.eventSource.emit('GENERATE_AFTER_DATA', { prompt: 'Other text' }, false);
+        assert.match(status(), /No exact match/);
+        const data = { prompt };
+        const original = structuredClone(data);
+        await r.ctx.eventSource.emit('GENERATE_AFTER_DATA', data, false);
+        assert.deepEqual(data, original);
+        assert.match(status(), /Memory found/);
+        assert.match(r.$('#sc_injection_debug_overlay').text(), /Memory found/);
+        await r.ctx.eventSource.emit('GENERATE_AFTER_DATA', { prompt: 'Other text' }, true);
+        assert.match(status(), /Memory found/);
+    }
+    store.layers[0][0].text = 'New bridge';
+    r.api.updateInjection();
+    assert.equal(status(), '');
 });

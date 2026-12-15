@@ -144,8 +144,9 @@ const defaultSettings = Object.freeze({
     savedCustomPrompts: [],
     injectionTemplate: '\n\n<auto_injected_historical_context>\n[system guidance: this is a historical summary of messages that occurred prior to the oldest assistant message currently in context for this chat]\n{{summary}}\n</auto_injected_historical_context>\n\n',
     injectionPosition: 'in_prompt',        // 'in_prompt' | 'in_chat' | 'before_prompt'
-    injectionDepth: 2,                    // Used only for in-chat injection. 0 = immediately before latest message.
+    injectionDepth: 2,                    // Used only for in-chat injection. 0 = after the latest message on a normal send.
     injectionRole: 'system',              // 'system' | 'user' | 'assistant'
+    keywordRecall: false,
     injectionScan: false,                 // Include summary block in World Info scans
 
     summarizerSystemPrompt: SUMMARIZER_SYSTEM_PROMPT,
@@ -247,8 +248,6 @@ Output only bullets, one fact or change in each.`,
 
     custom: null, // Uses whatever is in the textarea
 };
-
-const DEFAULT_PROMPT_PRESET = 'narrative';
 
 function focusedSummaryPrompt(focus) {
     return `<player_name>{{player_name}}</player_name>

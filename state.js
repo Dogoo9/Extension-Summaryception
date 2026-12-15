@@ -20,6 +20,7 @@ const state = {
 
     // Injection
     registeredInjectionReport: null,     // last block registered with setExtensionPrompt
+    promptCheck: '',                   // last assembled-prompt check for this block
     injectionMeasurementSequence: 0,     // latest async token measurement wins
 };
 

@@ -65,3 +65,37 @@ test('the verbatim token limit removes oldest replies but keeps the newest two',
     assert.equal(turnsOverTokenBudget({ chat, turns, from: 0, budget: 2500 }), 2);
     assert.equal(turnsOverTokenBudget({ chat, turns, from: 0, budget: 1 }), 2);
 });
+
+test('an estimate cannot discard the only snippet when its wrapped measurement fits', async () => {
+    const meter = createMeter({ contextBudget: 5 });
+    const result = await assembleBudgetedMemoryAsync({ narrative: ['a'.repeat(30)], template: '<h>{{summary}}</h>', meter }, async () => 5);
+    assert.equal(result.text, '<h>' + 'a'.repeat(30) + '</h>');
+    assert.equal(result.measuredTokens, 5);
+});
+
+test('a zero token count for nonempty text falls back to an estimate', async () => {
+    const meter = createMeter({ contextBudget: 60 }, () => 0);
+    assert.match(meter.label, /estimated/);
+    const result = await assembleBudgetedMemoryAsync({ ...options, meter }, async () => 0);
+    assert.match(result.meterLabel, /unavailable/);
+    assert.equal(result.measuredTokens, undefined);
+});
+
+test('a fitting pin wins over a shorter snippet when the initial estimate is too high', async () => {
+    const meter = createMeter({ contextBudget: 5 });
+    const pin = 'a'.repeat(30);
+    const narrative = [{ text: pin, pinned: true, order: 0 }, { text: 'short', order: 1 }];
+    const result = await assembleBudgetedMemoryAsync({ narrative, template: '{{summary}}', meter }, async () => 5);
+    assert.equal(result.text, pin);
+});
+
+test('tokenizer failure after an oversized measurement cannot restore the oversized block', async () => {
+    const meter = createMeter({ contextBudget: 10 });
+    let calls = 0;
+    const result = await assembleBudgetedMemoryAsync({ narrative: ['some long history', 'recent'], template: '{{summary}}', meter }, async () => {
+        if (++calls === 1) return 24;
+        throw new Error('Unavailable');
+    });
+    assert.equal(result.text, 'recent');
+    assert.match(result.meterLabel, /unavailable/);
+});
