@@ -296,12 +296,8 @@ function getMemoryRoot() {
     // Migration: older Summaryception saves stored one memory bank directly in chatMetadata[MODULE_NAME].
     // Keep that bank for the currently active card, then use a keyed map for future cards.
     if (looksLikeLegacyStore(root)) {
-        const migratedStore = normalizeChatStore({
-            layers: root.layers,
-            summarizedUpTo: root.summarizedUpTo,
-            ghostedIndices: root.ghostedIndices,
-            sourceSignatures: root.sourceSignatures,
-        });
+        // Move the complete bank, including archived children and state versions.
+        const migratedStore = normalizeChatStore(root);
 
         chatMetadata[MODULE_NAME] = {
             version: 3,

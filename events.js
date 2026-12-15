@@ -4,9 +4,6 @@
  */
 
 import {
-    assembleBudgetedMemoryAsync,
-} from './memory-budget.js';
-import {
     INJECTION_POSITION_LABELS,
     MODULE_NAME,
     TUNING,
@@ -25,7 +22,6 @@ import {
     getCharacterMemoryKey,
     getCharacterMemoryLabel,
     getChatStore,
-    injectionReports,
     persistMemoryDatabaseChange,
 } from './store.js';
 import {
@@ -35,9 +31,7 @@ import {
 import {
     abortSummarization,
     captureMemoryTarget,
-    captureTransaction,
     targetIsCurrent,
-    transactionIsCurrent,
 } from './run.js';
 import {
     maybeSummarizeTurns,
@@ -45,8 +39,7 @@ import {
 import {
     assembleSummaryBlock,
     getInjectionDepthValue,
-    getMemoryAssemblyOptions,
-    injectionConfigurationKey,
+    measureInjection,
     setSummaryceptionExtensionPrompt,
     updateInjection,
 } from './injection.js';
@@ -54,7 +47,6 @@ import {
     showMemoryDatabaseModal,
 } from './memory-db-ui.js';
 import {
-    updateInjectionInspector,
     updateUI,
 } from './settings-ui.js';
 
@@ -108,22 +100,7 @@ async function onGenerationStarted(type, options, dryRun) {
     if (state.promptTogglesHeld && type && !dryRun && type !== 'quiet') {
         toastr.warning('A summary request is using the default connection with prompt toggles temporarily disabled. This reply may be missing your preset prompts; wait for the summary or use a dedicated summarizer connection.', 'Summaryception', { timeOut: TUNING.toastError });
     }
-    updateInjection();
-    if (!getSettings().enabled) return;
-    const ctx = SillyTavern.getContext();
-    const tokenizer = ctx.getTokenCountAsync || ctx.getTokenCount;
-    if (typeof tokenizer !== 'function' || getSettings().contextBudgetUnit === 'characters') return;
-    const target = captureMemoryTarget();
-    const through = target.store.summarizedUpTo;
-    const transaction = captureTransaction(target, through);
-    const configuration = injectionConfigurationKey();
-    const sequence = ++state.injectionMeasurementSequence;
-    const report = await assembleBudgetedMemoryAsync(getMemoryAssemblyOptions(), text => tokenizer.call(ctx, text));
-    if (!transactionIsCurrent(transaction) || configuration !== injectionConfigurationKey() || sequence !== state.injectionMeasurementSequence) return;
-    injectionReports.set(target.store, report);
-    setSummaryceptionExtensionPrompt(report.text);
-    $('#sc_preview').val(report.text || '(empty — budget cannot fit a complete memory item)');
-    updateInjectionInspector(report.text);
+    await measureInjection();
 }
 
 function onSourceMessageChanged(index) {

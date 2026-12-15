@@ -265,7 +265,7 @@ Fork connection settings can be saved as named profiles, updated, duplicated, an
 ## 🗂️ Built-in Tools
 
 - **Layer Stats** — Live view of snippet counts per layer, active character-card bank, and ghosted message count
-- **Injection Preview** — See exactly what gets sent to the LLM
+- **Injection Preview** — See the selected memory block and whether it matches the registered text
 - **Injection Debug Overlay** — Opt-in floating view of the live registered block and its budget
 - **Regenerate Summaries** — Regenerate latest/all snippets from originals, including promoted source ranges
 - **Injection Inspector** — Verify the registered position, depth, role, and injected text
@@ -314,9 +314,19 @@ Edits, swipes, deletions, and branches invalidate affected summaries across ever
 
 Select **Latest summary** or **All summaries**, then **Regenerate Summaries** to use the current prompt on the original source messages. Each snippet also has a regenerate control, including promoted snippets with retained source ranges. Earlier context is bounded by the configured budget and excludes future summaries. Bulk regeneration stages replacements in chronological order and only commits after every response succeeds; cancellation or a model failure keeps the originals. It preserves layer structure, source ranges, and message visibility. Older snippets without source ranges can still be edited manually. A promoted snippet can cover a large original passage; if the backend rejects that input, the old summary is kept.
 
-### Injection Debug Overlay
+### Keyword recall
 
-Enable **Advanced Settings → Show Injection Debug Overlay** when debugging. The floating panel shows the actual Summaryception block registered with SillyTavern, its position/depth/role, World Info scanning, measured or estimated tokens, and omitted snippets. It updates when the registered block changes and renders memory as plain text. The overlay defaults to off; closing it disables the setting. SillyTavern's Prompt Inspector remains the way to inspect the complete final prompt after other extensions have contributed.
+Under **Injection**, enable **Prioritize memories matching my latest message** to give older details a chance to return when the memory budget fills up. The option defaults to off. After current state, pins and the newest snippet, Summaryception tries to fit up to two matching snippets before filling the remaining space as usual. Selected memories stay in chronological order.
+
+The search uses whole words of at least three letters or digits from the last 2,000 characters of your latest visible message. It favors terms that appear in fewer snippets and skips some common English words. Only active snippets in the current bank are eligible. Scoring runs locally without an embedding service or VectHare.
+
+### Checking an injection
+
+1. Open **Injection → Test Registration**. This uses the same budget check as generation, including the wrapper. Before measurement, token previews use an estimate of four characters per token. The inspector reports omitted snippets even when the block is empty.
+2. Generate a reply. On SillyTavern versions that expose `GENERATE_AFTER_DATA`, the inspector and **Show live injection overlay** check for the registered block in the assembled prompt. This check ignores whitespace differences and dry runs. It keeps only the result and resets when the block changes.
+3. If the check finds no match, inspect the prompt in SillyTavern’s Prompt Inspector. Macro expansion, formatting or other extensions can change the text. For chat completion presets with the main prompt disabled, try **In Chat at depth**. A match describes the prompt at the time of the check. Further processing can still change what reaches the model.
+
+The overlay also shows registration position, depth, role, World Info scanning and token counts. It defaults to off and renders memory as plain text.
 
 ### Validation
 

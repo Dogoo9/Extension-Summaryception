@@ -6,6 +6,8 @@
 import {
     assembleBudgetedMemory,
     createMeter,
+    rankKeywordMatches,
+    assembleBudgetedMemoryAsync,
 } from './memory-budget.js';
 import {
     EXTENSION_PROMPT_ROLES,
@@ -35,19 +37,16 @@ import {
 } from './ghosting.js';
 import {
     estimateTokens,
+    updateInjectionInspector,
 } from './settings-ui.js';
 import {
     sceneStateInjectionText,
 } from './scene-state.js';
-
-function getMemoryMeter() {
-    const ctx = SillyTavern.getContext();
-    // Modern ST exposes async token counting. Use a synchronous tokenizer only
-    // when one is available; never pretend an estimate is a measured token count.
-    const tokenize = typeof ctx.getTokenCount === 'function' && ctx.getTokenCount.constructor.name !== 'AsyncFunction'
-        ? text => ctx.getTokenCount(text) : undefined;
-    return createMeter(getSettings(), tokenize);
-}
+import {
+    captureMemoryTarget,
+    captureTransaction,
+    transactionIsCurrent,
+} from './run.js';
 
 function getMemoryAssemblyOptions() {
     const s = getSettings();
@@ -56,10 +55,16 @@ function getMemoryAssemblyOptions() {
     for (let i = store.layers.length - 1; i >= 0; i--) snippets.push(...(store.layers[i] || []));
     const deepest = store.layers.findLastIndex(layer => layer?.length);
     const canonicalCount = deepest >= 0 ? store.layers[deepest].length : 0;
-    const meter = getMemoryMeter();
+    // Keep previews local. Older ST tokenizers can make synchronous HTTP
+    // requests for each candidate. Measure the assembled block on generation.
+    const meter = createMeter(s);
     const narrative = snippets.map((sn, order) => ({
         text: snippetText(sn), order, pinned: Boolean(sn.pinned), canonical: order < canonicalCount,
     }));
+    if (s.keywordRecall) {
+        const query = SillyTavern.getContext().chat?.findLast(msg => msg.is_user && !msg.is_system && !msg.is_hidden);
+        rankKeywordMatches(narrative, query?.mes);
+    }
     // The current-state block goes first and is chosen before any snippet.
     const stateText = sceneStateInjectionText(store, meter);
     if (stateText) narrative.unshift({ text: stateText, order: -1, pinned: true, state: true });
@@ -70,11 +75,35 @@ function getMemoryAssemblyOptions() {
     };
 }
 
+// Re-rendering a message (including deletion during regeneration) must
+// not overwrite a measured selection with a fresh character estimate.
+function currentInjectionReport() {
+    const options = getMemoryAssemblyOptions();
+    const measured = injectionReports.get(getChatStore());
+    if (measured && measured.key === JSON.stringify(options)) return measured.report;
+    return assembleBudgetedMemory(options);
+}
+
 function assembleSummaryBlock() {
-    const store = getChatStore();
-    const report = assembleBudgetedMemory(getMemoryAssemblyOptions());
-    injectionReports.set(store, report);
-    return report.text;
+    return currentInjectionReport().text;
+}
+
+async function measureInjection() {
+    const sequence = ++state.injectionMeasurementSequence;
+    updateInjection();
+    const ctx = SillyTavern.getContext();
+    const tokenizer = typeof ctx.getTokenCountAsync === 'function' ? ctx.getTokenCountAsync : ctx.getTokenCount;
+    if (!getSettings().enabled || typeof tokenizer !== 'function' || getSettings().contextBudgetUnit === 'characters') return;
+    const target = captureMemoryTarget();
+    const transaction = captureTransaction(target, target.store.summarizedUpTo);
+    const options = getMemoryAssemblyOptions();
+    const key = JSON.stringify(options);
+    const configuration = injectionConfigurationKey();
+    const report = await assembleBudgetedMemoryAsync(options, text => tokenizer.call(ctx, text));
+    if (sequence !== state.injectionMeasurementSequence || !transactionIsCurrent(transaction)
+        || configuration !== injectionConfigurationKey() || key !== JSON.stringify(getMemoryAssemblyOptions())) return;
+    injectionReports.set(target.store, { key, report });
+    setSummaryceptionExtensionPrompt(report.text, report);
 }
 
 function getInjectionPositionValue(position) {
@@ -114,7 +143,28 @@ function getInjectionDebugSummary(value, position, depth, scan, role) {
 function injectionConfigurationKey() {
     const s = getSettings();
     return JSON.stringify([s.enabled, s.contextBudget, s.contextBudgetUnit, s.injectionTemplate,
-        s.injectionPosition, s.injectionDepth, s.injectionRole, s.injectionScan, s.stateBlockEnabled, s.stateBlockTokenLimit]);
+        s.injectionPosition, s.injectionDepth, s.injectionRole, s.injectionScan, s.keywordRecall, s.stateBlockEnabled, s.stateBlockTokenLimit]);
+}
+
+// SillyTavern emits GENERATE_AFTER_DATA for both text and chat completions.
+// Inspect locally without changing generation data or retaining the chat.
+function checkAssembledPrompt(data, dryRun) {
+    const report = state.registeredInjectionReport;
+    if (dryRun || !report?.text || !getSettings().enabled) return;
+    const prompt = data?.prompt;
+    if (typeof prompt !== 'string' && !Array.isArray(prompt)) return;
+    const normalize = text => text.replace(/\s+/gu, ' ').trim();
+    const needle = normalize(report.text);
+    if (!needle) return;
+    const contents = typeof prompt === 'string' ? [prompt] : prompt.flatMap(message => {
+        const parts = message?.content;
+        return Array.isArray(parts) ? parts.map(part => part?.text) : [parts];
+    });
+    const found = contents.some(text => typeof text === 'string' && normalize(text).includes(needle));
+    state.promptCheck = found ? 'Memory found in the last assembled prompt.'
+        : 'No exact match in the last assembled prompt. Check Prompt Inspector for formatting changes or omissions. Try In Chat if your main prompt is disabled.';
+    $('.sc-prompt-check').text(state.promptCheck);
+    updateInjectionDebugOverlay();
 }
 
 function updateInjectionDebugOverlay() {
@@ -142,13 +192,14 @@ function updateInjectionDebugOverlay() {
     panel.querySelector('.sc-debug-metadata').textContent = [
         `Position ${registered?.position ?? 'unregistered'} · depth ${registered?.depth ?? '—'} · role ${registered?.role ?? '—'} · World Info scan ${registered?.scan ? 'on' : 'off'}`,
         `${value.length} characters · ${report?.measuredTokens != null ? `${report.measuredTokens} measured tokens` : `~${estimateTokens(value)} estimated tokens`}`,
+        state.promptCheck,
         report ? `Budget: ${report.meterLabel}. ${report.omittedSnippets} snippets omitted (still stored).` : '',
     ].filter(Boolean).join('\n');
     // Never interpret model/user memory text as markup.
     panel.querySelector('.sc-debug-text').textContent = value || '(No Summaryception injection registered)';
 }
 
-function setSummaryceptionExtensionPrompt(value) {
+function setSummaryceptionExtensionPrompt(value, report = null) {
     const ctx = SillyTavern.getContext();
     const s = getSettings();
 
@@ -162,8 +213,14 @@ function setSummaryceptionExtensionPrompt(value) {
     const role = getInjectionRoleValue(s.injectionRole);
 
     ctx.setExtensionPrompt(MODULE_NAME, value || '', position, depth, scan, role);
-    state.registeredInjectionReport = value ? injectionReports.get(getChatStore()) || null : null;
-    updateInjectionDebugOverlay();
+    if (!value || state.registeredInjectionReport?.text !== value) state.promptCheck = '';
+    state.registeredInjectionReport = report;
+    try {
+        updateInjectionInspector(value);
+        updateInjectionDebugOverlay();
+    } catch (error) {
+        log('Could not render injection diagnostics:', error);
+    }
 
     const registered = ctx.extensionPrompts?.[MODULE_NAME];
     if (registered && registered.value !== String(value || '')) {
@@ -187,17 +244,13 @@ function updateInjection() {
             return false;
         }
 
-        const summaryBlock = assembleSummaryBlock();
-        if (!summaryBlock) {
-            const info = setSummaryceptionExtensionPrompt('');
-            log('Injection cleared because there is no summary block:', info);
-            return false;
-        }
-
-        const info = setSummaryceptionExtensionPrompt(summaryBlock);
+        const report = currentInjectionReport();
+        const info = setSummaryceptionExtensionPrompt(report.text, report);
         log('Injection updated:', info);
-        return true;
+        return Boolean(report.text);
     } catch (e) {
+        // Never leave a previous bank's memory registered if assembly fails.
+        try { setSummaryceptionExtensionPrompt(''); } catch { /* host API unavailable */ }
         console.error(LOG_PREFIX, 'updateInjection error:', e);
         toastr.error(`Summary injection failed: ${e.message || e}`, 'Summaryception', { timeOut: TUNING.toastError });
         return false;
@@ -206,9 +259,10 @@ function updateInjection() {
 
 export {
     assembleSummaryBlock,
+    checkAssembledPrompt,
     getInjectionDepthValue,
     getMemoryAssemblyOptions,
-    injectionConfigurationKey,
+    measureInjection,
     setSummaryceptionExtensionPrompt,
     updateInjection,
     updateInjectionDebugOverlay,

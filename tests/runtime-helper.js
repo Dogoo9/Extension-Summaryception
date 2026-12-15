@@ -12,7 +12,7 @@ export function runtime(settings = {}, includeInit = false) {
     const requests = [], hides = [], messages = [];
     let respond = async () => 'Summary.';
     const events = new Map();
-    const eventTypes = Object.fromEntries(['MESSAGE_RECEIVED', 'CHAT_CHANGED', 'GENERATION_STARTED', 'APP_READY', 'MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_SWIPE_DELETED', 'MESSAGE_DELETED', 'CHARACTER_MESSAGE_RENDERED'].map(name => [name, name]));
+    const eventTypes = Object.fromEntries(['GENERATE_AFTER_DATA', 'MESSAGE_SENT', 'MESSAGE_RECEIVED', 'CHAT_CHANGED', 'GENERATION_STARTED', 'APP_READY', 'MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_SWIPE_DELETED', 'MESSAGE_DELETED', 'CHARACTER_MESSAGE_RENDERED'].map(name => [name, name]));
     let ctx = {
         chat: [], chatMetadata: {}, extensionSettings: {}, characterId: 0,
         characters: [{ name: 'Mara', avatar: 'mara.png' }, { name: 'Ivo', avatar: 'ivo.png' }],

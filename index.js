@@ -41,6 +41,8 @@ import {
     repairIfBranched,
 } from './ghosting.js';
 import {
+    checkAssembledPrompt,
+    measureInjection,
     updateInjection,
 } from './injection.js';
 import {
@@ -83,6 +85,11 @@ import {
     eventSource.on(event_types.MESSAGE_RECEIVED, onMessageReceived);
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
     eventSource.on(event_types.GENERATION_STARTED, onGenerationStarted);
+    if (event_types.GENERATE_AFTER_DATA) eventSource.on(event_types.GENERATE_AFTER_DATA, checkAssembledPrompt);
+    // GENERATION_STARTED runs before ST appends the outgoing user message.
+    if (event_types.MESSAGE_SENT) eventSource.on(event_types.MESSAGE_SENT, () => {
+        if (getSettings().keywordRecall) return measureInjection();
+    });
     for (const name of ['MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_SWIPE_DELETED', 'MESSAGE_DELETED', 'CHARACTER_MESSAGE_RENDERED']) {
         if (event_types[name]) eventSource.on(event_types[name], name === 'CHARACTER_MESSAGE_RENDERED' ? () => onSourceMessageChanged() : onSourceMessageChanged);
     }

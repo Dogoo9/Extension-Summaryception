@@ -21,3 +21,20 @@ test('extension modules link as real ES modules', async () => {
         globalThis.SillyTavern = previous;
     }
 });
+
+test('the real settings module renders the memory preview and inspector', async () => {
+    const { runtime } = await import('./runtime-helper.js');
+    const r = runtime({ injectionTemplate: '{{summary}}' });
+    r.api.getChatStore().layers = [['Memory from the active bank']];
+    const previous = { SillyTavern: globalThis.SillyTavern, $: globalThis.$, document: globalThis.document, Option: globalThis.Option };
+    Object.assign(globalThis, { SillyTavern: { getContext: () => r.ctx }, $: r.$, document: r.dom.window.document, Option: r.dom.window.Option });
+    try {
+        const { updateUI } = await import('../settings-ui.js');
+        updateUI();
+        assert.equal(r.$('#sc_preview').val(), 'Memory from the active bank');
+        assert.match(r.$('#sc_injection_inspector').text(), /Registered/);
+    } finally {
+        Object.assign(globalThis, previous);
+        r.dom.window.close();
+    }
+});
