@@ -47,7 +47,7 @@ export function rankKeywordMatches(items, query) {
     }
 }
 
-// Pins, newest, up to two keyword matches, then the usual recency reserve
+// Pins, newest, notebook, up to two keyword matches, then the usual recency reserve
 // and deepest layer. Return selected snippets in chronological order.
 export function selectWithRecencyReserve(items, budget, measure) {
     const chronological = order => [...order].sort((a, b) => a.order - b.order);
@@ -60,10 +60,12 @@ export function selectWithRecencyReserve(items, budget, measure) {
         return false;
     };
     for (const item of items) if (item.pinned) tryAdd(item, budget);
-    const unpinned = chronological(items.filter(item => !item.pinned));
+    const unpinned = chronological(items.filter(item => !item.pinned && !item.notebook));
     const newest = [...unpinned].reverse();
     // The newest item may use the whole budget, so it is never crowded out by the reserve limit.
     if (newest.length) tryAdd(newest[0], budget);
+    // Notes are user-authored and stay whole. Preserve pins and the latest event.
+    for (const item of items) if (item.notebook) tryAdd(item, budget);
     const matches = newest.slice(1).filter(item => item.score > 0).sort((a, b) => b.score - a.score);
     let recalled = 0;
     for (const item of matches) {
@@ -82,15 +84,27 @@ function memoryItems(narrative) {
         .map(item => ({ ...item, text: String(item.text).trim() }));
 }
 
+function selectionDetails(items, selected) {
+    const isSnippet = item => !item.state && !item.notebook;
+    const snippets = selected.filter(isSnippet);
+    return {
+        omittedSnippets: items.filter(isSnippet).length - snippets.length,
+        selectedIds: snippets.map(item => item.id).filter(Boolean),
+        notebookIncluded: selected.some(item => item.notebook),
+        notebookOmitted: items.some(item => item.notebook) && !selected.some(item => item.notebook),
+        keywordMatches: snippets.filter(item => item.keyword || (!item.semantic && item.score > 0)).length,
+        semanticMatches: snippets.filter(item => item.semantic).length,
+        semanticIds: snippets.filter(item => item.semantic).map(item => item.id),
+    };
+}
+
 export function assembleBudgetedMemory({ narrative, template, meter }) {
     const items = memoryItems(narrative);
     const body = list => list.map(item => item.text).join('\n');
     const selected = selectWithRecencyReserve(items, meter.budget, list => meter.count(wrapMemory(template, body(list))));
     return {
         text: selected.length ? wrapMemory(template, body(selected)) : '',
-        // The current-state block is not a snippet; leave it out of the count.
-        omittedSnippets: narrative.filter(entry => !entry?.state).length - selected.filter(item => !item.state).length,
-        keywordMatches: selected.filter(item => item.score > 0).length,
+        ...selectionDetails(items, selected),
         meterLabel: meter.label,
     };
 }
@@ -111,7 +125,7 @@ export async function assembleBudgetedMemoryAsync(options, countTokens) {
         return Math.ceil(result);
     };
     const entries = memoryItems(options.narrative);
-    const newest = [...entries].sort((a, b) => b.order - a.order);
+    const newest = entries.filter(item => !item.notebook).sort((a, b) => b.order - a.order);
     const priority = entries.find(item => item.pinned) || newest[0];
     try {
         // Don't let a pessimistic estimate displace the first pin or newest
@@ -126,13 +140,16 @@ export async function assembleBudgetedMemoryAsync(options, countTokens) {
             if (!report.text) break;
             const total = await count(report.text);
             if (total <= budget) return { ...report, meterLabel: 'tokens (active tokenizer)', measuredTokens: total };
-            trialBudget = Math.max(0, Math.floor(trialBudget * budget / total * 0.9));
+            // Scale from what actually fit in this trial. Subtracting a
+            // percentage as padding can drop an exact-fit recent event.
+            const estimated = options.meter.count(report.text);
+            trialBudget = Math.max(0, Math.min(estimated - 1, Math.ceil(estimated * budget / total)));
         }
         // A pessimistic estimate or a steep shrink can exclude even the
         // last fitting item. Probe actual wrapped singletons before giving up.
         // Bound tokenizer round trips even for very large imported banks.
         const candidates = new Set([
-            ...entries.filter(item => item.pinned), ...newest.slice(0, 1),
+            ...entries.filter(item => item.pinned), ...newest.slice(0, 1), ...entries.filter(item => item.notebook),
             ...newest.filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, 2),
             ...entries.sort((a, b) => a.text.length - b.text.length),
         ]);
@@ -140,11 +157,10 @@ export async function assembleBudgetedMemoryAsync(options, countTokens) {
             const text = wrapMemory(options.template, item.text.trim());
             const total = await count(text);
             if (total <= budget) return {
-                text, omittedSnippets: entries.filter(entry => !entry.state && entry !== item).length,
-                keywordMatches: item.score > 0 ? 1 : 0, meterLabel: 'tokens (active tokenizer)', measuredTokens: total,
+                text, ...selectionDetails(entries, [item]), meterLabel: 'tokens (active tokenizer)', measuredTokens: total,
             };
         }
-        return { text: '', omittedSnippets: options.narrative.filter(entry => !entry?.state).length,
+        return { text: '', ...selectionDetails(entries, []),
             meterLabel: 'tokens (active tokenizer)', measuredTokens: 0 };
     } catch {
         // A later failure must not reinstate a block already measured over budget.

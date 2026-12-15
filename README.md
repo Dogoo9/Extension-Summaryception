@@ -314,11 +314,30 @@ Edits, swipes, deletions, and branches invalidate affected summaries across ever
 
 Select **Latest summary** or **All summaries**, then **Regenerate Summaries** to use the current prompt on the original source messages. Each snippet also has a regenerate control, including promoted snippets with retained source ranges. Earlier context is bounded by the configured budget and excludes future summaries. Bulk regeneration stages replacements in chronological order and only commits after every response succeeds; cancellation or a model failure keeps the originals. It preserves layer structure, source ranges, and message visibility. Older snippets without source ranges can still be edited manually. A promoted snippet can cover a large original passage; if the backend rejects that input, the old summary is kept.
 
+### Memory notebook and archive search
+
+Open **Memory Database → Memory notebook** to keep facts that should survive summarization, such as a house rule, a character’s real name or a promise. Each bank has its own notebook. **Save notes** stores the text in the chat metadata alongside the summaries. The summarizer never rewrites it.
+
+- **Open .md** loads a local file into a draft. Review it before saving because saved text can be sent to your model. **Download .md** exports the editor contents, including unsaved edits, as `memory.md`. Files are exchanged manually. The extension does not watch your filesystem.
+- **Search** filters individual memories and opens matching layers. Choose **Archive** to find an original detail after a merge. **Add to notebook draft** copies an archived snippet from the active bank for review. Edit it down to the fact you need, then save. The archived original stays intact.
+- **Registered summaries** shows which summaries made it into the extension’s current block. **Pinned** shows protected summaries even when they did not fit. Use **Refresh** after a background update. Bank metadata and exports are under **Bank details and export**. Full database backups are under **Backups and maintenance**.
+- The current state, pins and newest summary have first priority. The extension then tries to fit the complete notebook inside the same budget before selecting keyword matches and other history. If it fits, the notebook appears in `<reference_notes>` before the narrative. An oversized notebook stays saved and the panel flags it.
+- Source edits and rollbacks keep your hand-written notes. Review them after changing the story. **Clear Memory** removes the active bank’s notebook too. JSON bank exports include the notebook. Importing an older bank without one replaces the current notes with an empty notebook.
+
 ### Keyword recall
 
-Under **Injection**, enable **Prioritize memories matching my latest message** to give older details a chance to return when the memory budget fills up. The option defaults to off. After current state, pins and the newest snippet, Summaryception tries to fit up to two matching snippets before filling the remaining space as usual. Selected memories stay in chronological order.
+Under **Injection**, enable **Prioritize memories matching my latest message** to give older details a chance to return when the memory budget fills up. The option defaults to off. After current state, pins, the newest snippet and any notebook, Summaryception tries to fit up to two matching snippets before filling the remaining space as usual. Selected memories stay in chronological order.
 
 The search uses whole words of at least three letters or digits from the last 2,000 characters of your latest visible message. It favors terms that appear in fewer snippets and skips some common English words. Only active snippets in the current bank are eligible. Scoring runs locally without an embedding service or VectHare.
+
+### Optional VectHare semantic recall
+
+Install the matching [Dogoo9 VectHare fork](https://github.com/Dogoo9/VectHare) with summary indexing support. Configure its embedding provider and storage backend, open a chat, then select **Summaryception → Injection → VectHare semantic recall → Enable and sync**. Enable each bank and provider configuration separately. Without the bridge, normal Summaryception selection still works.
+
+- **What leaves the bank** — Sync sends active summary text through VectHare to your configured embedding provider and vector store. Search uses the last 2,000 characters of your latest visible user message. This index excludes raw messages, archived summaries, notebook notes and current state. VectHare’s separate original-message recall and summary-context features retain their own settings.
+- **How recall works** — Summaryception searches after the outgoing message arrives. It combines semantic and optional keyword rankings, giving extra weight to agreement. Up to two matches get priority after pins, current state, the newest summary and notebook. Results come from the active bank in chronological order and fit inside the existing budget. Search times out after 2.5 seconds. Provider outages fall back to regular selection.
+- **How to check it** — Use **Test Registration**, then open **Memory Database → Registered summaries**. Included semantic matches are labeled **VectHare match**. When every summary already fits, priorities can change without changing the prompt.
+- **Maintenance** — Sync runs in the background after bank changes. **Sync now** retries interrupted work and reconciles edited or removed summaries. **Remove index** turns off recall and deletes this bank’s index for the current provider without deleting local memory. Clearing the bank also requests removal when the matching bridge is available. Remove old indexes before switching providers, renaming a chat or uninstalling. Other configurations and unavailable stores may retain their copies.
 
 ### Checking an injection
 

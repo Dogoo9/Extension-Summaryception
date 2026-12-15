@@ -3,6 +3,7 @@
  * AGPL-3.0
  */
 
+import { bindSemanticRecall, recallSummaries } from './semantic-recall.js';
 import {
     INJECTION_POSITION_LABELS,
     MODULE_NAME,
@@ -158,7 +159,6 @@ function updateUI() {
 
         let statsHtml = '';
         if (s.separateMemoryByCharacterCard) {
-            statsHtml += `<div class="sc-layer-stat">🃏 Active card memory: <strong>${escapeHtml(getCharacterMemoryLabel())}</strong></div>`;
             statsHtml += `<div class="sc-layer-stat sc-muted">Memory banks in this chat: ${getAllMemoryStores().length}</div>`;
         }
         const injectionPositionLabel = INJECTION_POSITION_LABELS[s.injectionPosition] || INJECTION_POSITION_LABELS.in_prompt;
@@ -179,11 +179,18 @@ function updateUI() {
                 }
             }
         }
-        statsHtml += `<div class="sc-layer-stat sc-muted">Summarized up to chat index: ${store.summarizedUpTo ?? -1}</div>`;
-        if (!store.layers?.length || store.layers.every(l => !l || l.length === 0)) {
-            statsHtml = '<div class="sc-layer-stat sc-muted">No summaries yet for this chat.</div>';
+        if (store.summarizedUpTo >= 0) {
+            statsHtml += `<div class="sc-layer-stat">Summarized through message ${store.summarizedUpTo}</div>`;
         }
-        $('#sc_layer_stats').html(statsHtml);
+        const wasOpen = $('#sc_layer_stats details').prop('open');
+        const bank = s.separateMemoryByCharacterCard ? getCharacterMemoryLabel() : 'Shared chat memory';
+        $('#sc_layer_stats').html(`
+            <div class="sc-layer-stat"><strong>${escapeHtml(bank)}</strong> · ${store.archive.length} archived</div>
+            <div class="sc-layer-stat sc-registration-count"></div>
+            <details class="sc-layer-stat" ${wasOpen ? 'open' : ''}>
+                <summary>Memory details</summary>
+                ${statsHtml}
+            </details>`);
 
         updateInjectionInspector(s.enabled ? assembleSummaryBlock() : '');
 
@@ -214,7 +221,14 @@ function updateInjectionInspector(preview = assembleSummaryBlock()) {
     const s = getSettings();
     const registered = SillyTavern.getContext().extensionPrompts?.[MODULE_NAME];
     const registeredValue = registered?.value || '';
-    const empty = state.registeredInjectionReport?.omittedSnippets ? '(empty — budget cannot fit a complete snippet)' : '(empty — no summaries yet)';
+    const report = state.registeredInjectionReport;
+    const included = report?.selectedIds.length || 0;
+    const total = included + (report?.omittedSnippets || 0);
+    const summary = total ? `${included} of ${total} summaries registered` : 'No summaries yet';
+    const notebook = report?.notebookIncluded ? ' · Notebook included' : report?.notebookOmitted ? ' · Notebook over budget' : '';
+    $('.sc-registration-count').text(s.enabled ? summary + notebook : 'Injection disabled');
+    const empty = state.registeredInjectionReport?.notebookOmitted ? '(empty — notebook exceeds the memory budget)'
+        : state.registeredInjectionReport?.omittedSnippets ? '(empty — budget cannot fit a complete snippet)' : '(empty — no summaries yet)';
     $('#sc_preview').val(preview || (s.enabled ? empty : '(disabled)'));
     const matches = registeredValue === String(preview || '');
     const positionLabel = INJECTION_POSITION_LABELS[s.injectionPosition] || 'Prompt';
@@ -223,9 +237,11 @@ function updateInjectionInspector(preview = assembleSummaryBlock()) {
         `<div class="sc-layer-stat">📌 Position: <strong>${escapeHtml(positionLabel)}</strong>${s.injectionPosition === 'in_chat' ? ` at depth ${getInjectionDepthValue(s)}` : ''} · role: <strong>${escapeHtml(s.injectionRole || 'system')}</strong> · World Info scan: <strong>${s.injectionScan ? 'on' : 'off'}</strong></div>`,
         `<div class="sc-layer-stat">📏 Preview: <strong>${(preview || '').length}</strong> chars / ~${estimateTokens(preview)} tokens · Registered: <strong>${registeredValue.length}</strong> chars / ~${estimateTokens(registeredValue)} tokens</div>`,
         (() => {
-            const report = state.registeredInjectionReport;
             return report ? `<div class="sc-layer-stat">Budget: ${escapeHtml(report.meterLabel)}${report.measuredTokens != null ? ` · measured injection: ${report.measuredTokens} tokens` : ''}. Omitted from injection: ${report.omittedSnippets} snippets (still stored).${s.keywordRecall ? ` Keyword matches included: ${report.keywordMatches || 0}.` : ''}</div>` : '';
         })(),
+        report?.semanticMatches ? `<div class="sc-layer-stat">VectHare matches included: ${report.semanticMatches}</div>` : '',
+        state.registeredInjectionReport?.notebookOmitted ? '<div class="sc-layer-stat">Notebook skipped. Shorten the notes or increase the memory budget.</div>' : '',
+        state.registeredInjectionReport?.notebookIncluded ? '<div class="sc-layer-stat">Notebook included.</div>' : '',
         `<div class="sc-hint sc-prompt-check">${escapeHtml(state.promptCheck)}</div>`,
         registered && typeof registered === 'object'
             ? `<details><summary>Raw registered extension prompt object</summary><pre>${escapeHtml(JSON.stringify(registered, null, 2))}</pre></details>`
@@ -300,6 +316,7 @@ function bindCustomPromptUI() {
 }
 
 function bindUIEvents() {
+    bindSemanticRecall();
     $('#sc_enabled').on('change', async function () {
         abortSummarization();
         getSettings().enabled = $(this).prop('checked');
@@ -504,11 +521,12 @@ function bindUIEvents() {
     });
 
     $('#sc_test_injection').on('click', async function () {
-        await measureInjection();
+        if (!await recallSummaries()) await measureInjection();
         const ctx = SillyTavern.getContext();
         const registered = ctx.extensionPrompts?.[MODULE_NAME];
         if (!registered?.value) {
             const reason = !getSettings().enabled ? 'Summaryception is disabled.'
+                : state.registeredInjectionReport?.notebookOmitted ? 'The notebook exceeds the memory budget.'
                 : state.registeredInjectionReport?.omittedSnippets ? 'No complete snippet fits. Increase the memory budget or shorten the wrapper.'
                     : 'No Summaryception summary is currently available to inject. Create or import a summary first.';
             toastr.warning(reason, 'Summaryception', { timeOut: TUNING.toastLonger });
@@ -566,7 +584,7 @@ function bindUIEvents() {
     });
 
     $('#sc_clear_memory').on('click', async function () {
-        if (!confirm('Clear Summaryception memory for the active memory bank and unghost its messages?')) return;
+        if (!confirm('Clear all memory, including notebook notes, for the active bank and unhide its messages?')) return;
         await clearActiveMemory();
         toastr.success('Active Summaryception memory cleared and messages unghosted.', 'Summaryception');
     });

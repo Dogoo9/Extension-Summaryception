@@ -3,6 +3,7 @@
  * AGPL-3.0
  */
 
+import { stopSemanticRecall } from './semantic-recall.js';
 import {
     INJECTION_POSITION_LABELS,
     MODULE_NAME,
@@ -80,6 +81,7 @@ function onChatChanged() {
     log('Chat changed.');
     abortSummarization();
     clearTimeout(state.messageReceivedTimer);
+    stopSemanticRecall();
     state.chatEpoch++;
     document.querySelector('.sc-db-overlay')?.scClose?.();
     setSummaryceptionExtensionPrompt('');

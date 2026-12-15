@@ -3,6 +3,7 @@
  * AGPL-3.0
  */
 
+import { removeSemanticIndex } from './semantic-recall.js';
 import {
     MODULE_NAME,
 } from './constants.js';
@@ -35,6 +36,7 @@ const shownMigrationWarnings = new Set();
 function createEmptyChatStore() {
     return {
         layers: [],
+        notebookMarkdown: '',
         summarizedUpTo: -1,
         ghostedIndices: [],           // Track which messages WE ghosted
         sourceSignatures: [],
@@ -69,6 +71,7 @@ function newSnippetId() {
 function normalizeChatStore(store) {
     if (!store || typeof store !== 'object') store = createEmptyChatStore();
     if (!Array.isArray(store.layers)) store.layers = [];
+    if (typeof store.notebookMarkdown !== 'string') store.notebookMarkdown = '';
     // Text-only exports remain valid; wrap strings without requiring structured recall data.
     // Keep array identity: callers hold these arrays across reads and requests.
     for (let i = 0; i < store.layers.length; i++) {
@@ -453,6 +456,7 @@ function deleteMemoryBank(bankKey) {
         });
     }
     shownMigrationWarnings.clear();
+    void removeSemanticIndex(bankKey);
     return true;
 }
 
@@ -509,6 +513,7 @@ async function clearActiveMemory() {
     const store = target.store;
     store.layers = [];
     store.archive = [];
+    store.notebookMarkdown = '';
     store.stateHistory = [];
     store.summarizedUpTo = -1;
     store.sourceSignatures = [];
@@ -517,6 +522,7 @@ async function clearActiveMemory() {
     // memory. Ask again, instead of quietly re-hiding the oldest batch next reply.
     state.catchupDismissed = false;
     invalidateContextCache(store);
+    void removeSemanticIndex(target.key);
     await unghostAllMessages(store);
     if (!targetIsCurrent(target)) return;
     await persistMemoryDatabaseChange();
@@ -526,6 +532,7 @@ function validateMemoryImport(data) {
     const original = data?.store || data;
     if (!original || !Array.isArray(original.layers)) throw new Error('Expected a memory bank with layers.');
     const store = structuredClone(original);
+    if (store.notebookMarkdown != null && typeof store.notebookMarkdown !== 'string') throw new Error('Invalid notebook text.');
     // The database viewer's historical export format used {snippets} layer rows.
     store.layers = store.layers.map(layer => Array.isArray(layer) ? layer : layer?.snippets);
     if (store.layers.some(layer => !Array.isArray(layer))) throw new Error('Invalid memory layers.');

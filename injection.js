@@ -3,6 +3,7 @@
  * AGPL-3.0
  */
 
+import { rankSemanticMatches, refreshSemanticRecall } from './semantic-recall.js';
 import {
     assembleBudgetedMemory,
     createMeter,
@@ -59,15 +60,20 @@ function getMemoryAssemblyOptions() {
     // requests for each candidate. Measure the assembled block on generation.
     const meter = createMeter(s);
     const narrative = snippets.map((sn, order) => ({
-        text: snippetText(sn), order, pinned: Boolean(sn.pinned), canonical: order < canonicalCount,
+        id: sn.id, text: snippetText(sn), order, pinned: Boolean(sn.pinned), canonical: order < canonicalCount,
     }));
     if (s.keywordRecall) {
         const query = SillyTavern.getContext().chat?.findLast(msg => msg.is_user && !msg.is_system && !msg.is_hidden);
         rankKeywordMatches(narrative, query?.mes);
     }
+    rankSemanticMatches(narrative, store);
+    const notes = store.notebookMarkdown.trim();
+    if (notes) narrative.unshift({
+        text: `<reference_notes>\n${notes}\n</reference_notes>`, order: -1, notebook: true,
+    });
     // The current-state block goes first and is chosen before any snippet.
     const stateText = sceneStateInjectionText(store, meter);
-    if (stateText) narrative.unshift({ text: stateText, order: -1, pinned: true, state: true });
+    if (stateText) narrative.unshift({ text: stateText, order: -2, pinned: true, state: true });
     return {
         narrative,
         template: s.injectionTemplate || defaultSettings.injectionTemplate,
@@ -238,6 +244,7 @@ function updateInjection() {
         }
         const s = getSettings();
 
+        refreshSemanticRecall();
         if (!s.enabled) {
             const info = setSummaryceptionExtensionPrompt('');
             log('Injection cleared because Summaryception is disabled:', info);

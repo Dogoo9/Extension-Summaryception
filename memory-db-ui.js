@@ -3,6 +3,8 @@
  * AGPL-3.0
  */
 
+import { bindNotebook, notebookHtml } from './notebook.js';
+import { state } from './state.js';
 import {
     LOG_PREFIX,
     MODULE_NAME,
@@ -126,6 +128,7 @@ function getMemoryDatabaseSnapshot() {
             snippetCount: layers.reduce((sum, layer) => sum + layer.snippets.length, 0),
             layers,
             archive: (store.archive || []).map(entry => ({ ...entry })),
+            notebookMarkdown: store.notebookMarkdown,
             sceneState: currentSceneState(store) ? { ...currentSceneState(store) } : null,
             stateVersions: (store.stateHistory || []).length,
         };
@@ -152,29 +155,32 @@ function buildMemoryDatabaseHtml(snapshot) {
     const warningsHtml = snapshot.migrationWarnings?.length
         ? `<div class="sc-db-migration-warning">⚠️ ${snapshot.migrationWarnings.map(escapeHtml).join('<br>')}</div>`
         : '';
+    const registered = new Set(state.registeredInjectionReport?.selectedIds);
+    const semantic = new Set(state.registeredInjectionReport?.semanticIds);
     return warningsHtml + snapshot.banks.map((bank) => {
         const layerHtml = bank.layers
             .filter(layer => layer.snippets.length > 0)
             .map(layer => {
                 const snippetsHtml = layer.snippets.map(sn => {
+                    const included = bank.active && registered.has(sn.id);
                     const rangeStr = sn.turnRange
                         ? `turns ${sn.turnRange[0]}–${sn.turnRange[1]}`
                         : sn.mergedCount
                             ? `merged ${sn.mergedCount} from L${sn.fromLayer}`
                             : 'meta';
                     const timestamp = sn.timestamp ? new Date(sn.timestamp).toLocaleString() : 'unknown time';
-                    const flags = [sn.pinned ? 'pinned' : '', sn.promoted ? 'promoted' : '', sn.regenerated ? 'regenerated' : '', sn.edited ? 'edited' : '',
+                    const flags = [included && semantic.has(sn.id) ? 'VectHare match' : '', sn.pinned ? 'pinned' : '', sn.promoted ? 'promoted' : '', sn.regenerated ? 'regenerated' : '', sn.edited ? 'edited' : '',
                         sn.childIds?.length ? `${sn.childIds.length} archived children` : '',
                         sn.lossy ? `lossy: dropped ${(sn.missingNames || []).join(', ') || 'names'}` : '']
                         .filter(Boolean)
                         .join(', ');
                     return `
-                    <div class="sc-db-snippet" data-bank-key="${escapeHtml(bank.key)}" data-layer="${layer.layerIndex}" data-idx="${sn.snippetIndex}">
-                        <div class="sc-db-snippet-meta">#${sn.snippetIndex + 1} · ${escapeHtml(rangeStr)} · ${escapeHtml(timestamp)}${flags ? ` · ${escapeHtml(flags)}` : ''}</div>
+                    <div class="sc-db-snippet" data-bank-key="${escapeHtml(bank.key)}" data-layer="${layer.layerIndex}" data-idx="${sn.snippetIndex}" data-id="${escapeHtml(sn.id)}" data-pinned="${Boolean(sn.pinned)}" data-registered="${included}">
+                        <div class="sc-db-snippet-meta">${included ? '<span class="sc-db-included">Registered</span> ' : ''}#${sn.snippetIndex + 1} · ${escapeHtml(rangeStr)} · ${escapeHtml(timestamp)}${flags ? ` · ${escapeHtml(flags)}` : ''}</div>
                         <div class="sc-db-snippet-text">${escapeHtml(sn.text || '')}</div>
                         <div class="sc-db-snippet-actions">
                             <button class="menu_button sc-db-snippet-edit-btn" type="button" title="Edit this memory snippet">
-                                <i class="fa-solid fa-pen-to-square"></i> Edit Memory
+                                <i class="fa-solid fa-pen-to-square"></i> Edit
                             </button>
                             <button class="menu_button sc-db-snippet-pin-btn" type="button" title="Pinned memories skip layer merges and are chosen first for the memory budget">
                                 <i class="fa-solid fa-thumbtack"></i> ${sn.pinned ? 'Unpin' : 'Pin'}
@@ -183,7 +189,7 @@ function buildMemoryDatabaseHtml(snapshot) {
                                 <i class="fa-solid fa-rotate-right"></i> Regenerate
                             </button>` : ''}
                             <button class="menu_button menu_button_danger sc-db-snippet-delete-btn" type="button" title="Remove this memory and every newer one, and show their messages again">
-                                <i class="fa-solid fa-clock-rotate-left"></i> Roll Back From Here
+                                <i class="fa-solid fa-clock-rotate-left"></i> Roll back from here
                             </button>
                         </div>
                     </div>`;
@@ -204,6 +210,7 @@ function buildMemoryDatabaseHtml(snapshot) {
                     <div class="sc-db-snippet sc-db-archived">
                         <div class="sc-db-snippet-meta">from L${entry.layer} · ${escapeHtml(entry.turnRange ? `turns ${entry.turnRange[0]}–${entry.turnRange[1]}` : 'no range')} · parent ${escapeHtml(String(entry.parentId || '').slice(0, 8))}</div>
                         <div class="sc-db-snippet-text">${escapeHtml(entry.text || '')}</div>
+                        ${bank.active ? '<button type="button" class="menu_button sc-db-add-note">Add to notebook draft</button>' : ''}
                     </div>`).join('')}
                 </details>` : '';
 
@@ -250,9 +257,11 @@ function buildMemoryDatabaseHtml(snapshot) {
         <details class="sc-db-bank" ${bank.active ? 'open' : ''} data-bank-key="${escapeHtml(bank.key)}">
             <summary>
                 <span>${bank.active ? '🟢 ' : ''}${escapeHtml(bank.label)}</span>
-                <span class="sc-db-bank-meta">${bank.snippetCount} snippets · ${bank.ghostedIndices.length} ghosted · up to ${bank.summarizedUpTo}</span>
+                <span class="sc-db-bank-meta">${bank.snippetCount} summaries · ${bank.archive.length} archived</span>
             </summary>
-            <div class="sc-db-bank-key">Memory key: ${escapeHtml(bank.key)}</div>
+            <details class="sc-db-info">
+                <summary>Bank details and export</summary>
+                <div class="sc-db-bank-key">Memory key: ${escapeHtml(bank.key)}</div>
             ${migrationWarning}
             <div class="sc-db-bank-actions">
                 <button class="menu_button sc-db-bank-export-btn" type="button" data-bank-key="${escapeHtml(bank.key)}">
@@ -264,6 +273,8 @@ function buildMemoryDatabaseHtml(snapshot) {
                 </button>`}
             </div>
             <div class="sc-db-attachments">${attachmentRows}</div>
+            </details>
+            ${!bank.active && bank.notebookMarkdown ? `<div class="sc-db-state"><strong>Notebook</strong><div class="sc-db-state-text">${escapeHtml(bank.notebookMarkdown)}</div></div>` : ''}
             ${stateHtml}
             ${layerHtml}
             ${archiveHtml}
@@ -282,7 +293,7 @@ function downloadJson(filename, data) {
 }
 
 function showMemoryDatabaseModal() {
-    document.querySelector('.sc-db-overlay')?.scClose?.();
+    if (document.querySelector('.sc-db-overlay')?.scClose?.() === false) return;
 
     const target = captureMemoryTarget();
     let snapshot = getMemoryDatabaseSnapshot();
@@ -293,58 +304,97 @@ function showMemoryDatabaseModal() {
     <div class="sc-db-modal" role="dialog" aria-modal="true" aria-labelledby="sc_db_title">
         <div class="sc-db-header">
             <div>
-                <h3 id="sc_db_title">🧠 Summaryception Memory Database</h3>
-                <div class="sc-db-subtitle">${escapeHtml(snapshot.currentChat.chatName)} · ${escapeHtml(snapshot.memoryMode)} · ${snapshot.bankCount} bank${snapshot.bankCount === 1 ? '' : 's'} · active: ${escapeHtml(snapshot.activeLabel)}</div>
+                <h3 id="sc_db_title">Memory database</h3>
+                <div class="sc-db-subtitle">${escapeHtml(snapshot.currentChat.chatName)} · ${snapshot.memoryMode === 'perChat' ? 'Shared' : 'Per card'} · ${snapshot.bankCount} bank${snapshot.bankCount === 1 ? '' : 's'} · active: ${escapeHtml(snapshot.activeLabel)}</div>
             </div>
-            <button class="menu_button sc-db-close" title="Close"><i class="fa-solid fa-xmark"></i></button>
+            <button class="menu_button sc-db-close" title="Close" aria-label="Close memory database">×</button>
         </div>
         <div class="sc-db-toolbar">
-            <input id="sc_db_filter" class="text_pole" type="search" placeholder="Filter banks and snippets..." />
+            <input id="sc_db_filter" class="text_pole" type="search" aria-label="Search memories" placeholder="Search memories or banks…" />
+            <select id="sc_db_scope" class="text_pole" aria-label="Show memories">
+                <option value="all">All memories</option>
+                <option value="registered">Registered summaries</option>
+                <option value="pinned">Pinned</option>
+                <option value="archive">Archive</option>
+            </select>
             <button id="sc_db_refresh" class="menu_button"><i class="fa-solid fa-rotate"></i> Refresh</button>
-            <button id="sc_db_cleanup_legacy" class="menu_button menu_button_danger"><i class="fa-solid fa-broom"></i> Clean Up Legacy Banks</button>
-            <button id="sc_db_copy" class="menu_button"><i class="fa-solid fa-copy"></i> Copy JSON</button>
-            <button id="sc_db_export_all" class="menu_button"><i class="fa-solid fa-file-export"></i> Export All</button>
         </div>
         <div class="sc-db-body">
+            ${notebookHtml}
+            <div class="sc-db-search-status" role="status"></div>
             <div id="sc_db_rendered" class="sc-db-rendered">${buildMemoryDatabaseHtml(snapshot)}</div>
             <details class="sc-db-json-wrap">
-                <summary>Raw JSON snapshot</summary>
+                <summary>Backups and maintenance</summary>
+                <div class="sc-db-bank-actions">
+                    <button id="sc_db_cleanup_legacy" class="menu_button menu_button_danger"><i class="fa-solid fa-broom"></i> Clean Up Legacy Banks</button>
+                    <button id="sc_db_copy" class="menu_button"><i class="fa-solid fa-copy"></i> Copy JSON</button>
+                    <button id="sc_db_export_all" class="menu_button"><i class="fa-solid fa-file-export"></i> Export All</button>
+                </div>
+                <label for="sc_db_json" class="sc-db-bank-key">Raw JSON snapshot</label>
                 <textarea id="sc_db_json" class="text_pole sc-db-json" readonly>${escapeHtml(JSON.stringify(snapshot, null, 2))}</textarea>
             </details>
-        </div>
-        <div class="sc-db-footer sc-muted">
-            Edit Memory changes the selected stored snippet in-place, then refreshes the injected Summaryception context. No external vector database is required for Summaryception's ordered summaries.
         </div>
     </div>`;
 
     overlay.innerHTML = buildModalShell();
 
+    const filter = overlay.querySelector('#sc_db_filter');
+    const scope = overlay.querySelector('#sc_db_scope');
     const applyFilter = () => {
-        const filterInput = overlay.querySelector('#sc_db_filter');
-        const needle = filterInput?.value.trim().toLowerCase() || '';
-        for (const bankEl of overlay.querySelectorAll('.sc-db-bank')) {
-            const matches = !needle || bankEl.textContent.toLowerCase().includes(needle);
-            bankEl.style.display = matches ? '' : 'none';
-            if (matches && needle) bankEl.open = true;
+        const needle = filter.value.trim().toLowerCase();
+        const searching = Boolean(needle || scope.value !== 'all');
+        let count = 0;
+        for (const bank of overlay.querySelectorAll('.sc-db-bank')) {
+            const bankMatch = [bank.dataset.bankKey, bank.querySelector('summary span').textContent]
+                .some(value => value.toLowerCase().includes(needle));
+            let found = false;
+            for (const item of bank.querySelectorAll('.sc-db-snippet, .sc-db-state')) {
+                const inScope = scope.value === 'all' || (scope.value === 'archive'
+                    ? item.classList.contains('sc-db-archived') : item.dataset[scope.value] === 'true');
+                const text = item.querySelector('.sc-db-snippet-text, .sc-db-state-text')?.textContent || '';
+                item.hidden = !inScope || !(bankMatch || text.toLowerCase().includes(needle));
+                if (!item.hidden) {
+                    found = true;
+                    count++;
+                }
+            }
+            bank.hidden = searching && !found && !(scope.value === 'all' && bankMatch);
+            for (const layer of bank.querySelectorAll('.sc-db-layer')) {
+                layer.hidden = searching && !layer.querySelector('.sc-db-snippet:not([hidden])');
+            }
+            // Restore the reader's expanded layers after clearing search.
+            for (const section of [bank, ...bank.querySelectorAll('.sc-db-layer')]) {
+                if (searching) {
+                    section.dataset.wasOpen ??= String(section.open);
+                    if (!section.hidden) section.open = true;
+                } else if (section.dataset.wasOpen) {
+                    section.open = section.dataset.wasOpen === 'true';
+                    delete section.dataset.wasOpen;
+                }
+            }
         }
+        overlay.querySelector('.sc-db-search-status').textContent = !searching ? ''
+            : count ? `${count} matching memor${count === 1 ? 'y' : 'ies'}` : 'No matching memories. Try another word or filter.';
     };
 
     const refreshDatabaseView = () => {
-        const filterInput = overlay.querySelector('#sc_db_filter');
-        const filterValue = filterInput?.value || '';
-        const openBanks = new Set([...overlay.querySelectorAll('.sc-db-bank[open]')].map(el => el.dataset.bankKey));
+        const openBanks = new Map([...overlay.querySelectorAll('.sc-db-bank')].map(el => [
+            el.dataset.bankKey, el.dataset.wasOpen ? el.dataset.wasOpen === 'true' : el.open,
+        ]));
         snapshot = getMemoryDatabaseSnapshot();
-        overlay.querySelector('.sc-db-subtitle').innerHTML = `${escapeHtml(snapshot.currentChat.chatName)} · ${escapeHtml(snapshot.memoryMode)} · ${snapshot.bankCount} bank${snapshot.bankCount === 1 ? '' : 's'} · active: ${escapeHtml(snapshot.activeLabel)}`;
+        overlay.querySelector('.sc-db-subtitle').innerHTML = `${escapeHtml(snapshot.currentChat.chatName)} · ${snapshot.memoryMode === 'perChat' ? 'Shared' : 'Per card'} · ${snapshot.bankCount} bank${snapshot.bankCount === 1 ? '' : 's'} · active: ${escapeHtml(snapshot.activeLabel)}`;
         overlay.querySelector('#sc_db_rendered').innerHTML = buildMemoryDatabaseHtml(snapshot);
         for (const bankEl of overlay.querySelectorAll('.sc-db-bank')) {
-            if (openBanks.has(bankEl.dataset.bankKey)) bankEl.open = true;
+            if (openBanks.has(bankEl.dataset.bankKey)) bankEl.open = openBanks.get(bankEl.dataset.bankKey);
         }
         overlay.querySelector('#sc_db_json').value = JSON.stringify(snapshot, null, 2);
-        if (filterInput) filterInput.value = filterValue;
         applyFilter();
+        notebook.update();
     };
 
+    const notebook = bindNotebook(overlay, target, refreshDatabaseView);
     const close = () => {
+        if (notebook.dirty() && targetIsCurrent(target) && !confirm('Discard the unsaved notebook draft?')) return false;
         document.removeEventListener('keydown', keyHandler);
         overlay.remove();
     };
@@ -359,13 +409,29 @@ function showMemoryDatabaseModal() {
 
     document.addEventListener('keydown', keyHandler);
 
-    overlay.querySelector('#sc_db_filter').addEventListener('input', applyFilter);
+    filter.addEventListener('input', applyFilter);
+    scope.addEventListener('change', applyFilter);
 
     overlay.querySelector('#sc_db_rendered').addEventListener('click', async (event) => {
         if (!targetIsCurrent(target)) { close(); return; }
 
+        if (event.target.closest('.sc-db-add-note')) {
+            notebook.append(event.target.closest('.sc-db-archived').querySelector('.sc-db-snippet-text').textContent);
+            return;
+        }
+
+        // A background promotion can shift the index while the modal is open.
+        const row = event.target.closest('.sc-db-snippet[data-id]');
+        if (row && event.target.closest('button')) {
+            const { bankKey, layer, idx, id } = row.dataset;
+            if (getMemorySnippetByPath(bankKey, Number(layer), Number(idx)).snippet?.id !== id) {
+                toastr.warning('This memory moved or changed. Refresh the database before editing.', 'Summaryception');
+                return;
+            }
+        }
+
         const stateEl = event.target.closest('.sc-db-state');
-        if (stateEl) {
+        if (stateEl?.dataset.bankKey) {
             const store = getMemoryStoreByKey(stateEl.dataset.bankKey);
             if (!store) { refreshDatabaseView(); return; }
             if (event.target.closest('.sc-db-state-refresh-btn')) {
@@ -460,7 +526,7 @@ function showMemoryDatabaseModal() {
             const snippetIndex = Number.parseInt(snippetEl?.dataset.idx, 10);
 
             if (!bankKey || Number.isNaN(layerIndex) || Number.isNaN(snippetIndex)) return;
-            if (!confirm(`Roll back from memory #${snippetIndex + 1} in Layer ${layerIndex}? This memory and every newer one are removed, and their messages become visible again. A memory with no message range clears the whole bank. This cannot be undone.`)) return;
+            if (!confirm(`Roll back from memory #${snippetIndex + 1} in Layer ${layerIndex}? This memory and every newer one are removed, and their messages become visible again. A memory without a source range removes all summaries. Notebook notes stay saved. This cannot be undone.`)) return;
 
             const { store, layer, snippet } = getMemorySnippetByPath(bankKey, layerIndex, snippetIndex);
             if (!store || !Array.isArray(layer) || !snippet) {
