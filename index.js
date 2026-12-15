@@ -19,6 +19,7 @@
  *   scene-state.js     current-state block: rewritten after each batch, versioned for rollback
  *   injection.js       budgeted memory block and setExtensionPrompt registration
  *   events.js          SillyTavern event handlers and slash commands
+ *   notebook.js        active-bank Markdown editor and file exchange
  *   memory-db-ui.js    memory database viewer, bank export, legacy bank cleanup
  *   settings-ui.js     settings panel bindings, stats, injection inspector, import/export
  *   connection-ui.js   summarizer connection settings

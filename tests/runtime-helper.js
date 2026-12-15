@@ -48,7 +48,7 @@ export function runtime(settings = {}, includeInit = false) {
     };
     // The extension is split into ES modules. Evaluate them as one script (in
     // dependency order, imports/exports removed) so tests can reach internals.
-    const modules = ['constants', 'state', 'settings', 'util', 'store', 'ghosting', 'passages', 'run', 'prompt-toggles', 'summarize', 'scene-state', 'injection', 'events', 'memory-db-ui', 'settings-ui', 'connection-ui', 'index'];
+    const modules = ['constants', 'state', 'settings', 'util', 'store', 'ghosting', 'passages', 'run', 'prompt-toggles', 'summarize', 'scene-state', 'injection', 'events', 'notebook', 'memory-db-ui', 'settings-ui', 'connection-ui', 'index'];
     let code = modules.map(name => readFileSync(new URL(`../${name}.js`, import.meta.url), 'utf8')
         .replace(/import\s*\{[\s\S]*?\}\s*from\s*['"][^'"]+['"];\s*/g, '')
         .replace(/^export\s*\{[\s\S]*?\};\s*$/m, '')).join('\n');

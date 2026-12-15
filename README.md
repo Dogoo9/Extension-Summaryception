@@ -314,9 +314,19 @@ Edits, swipes, deletions, and branches invalidate affected summaries across ever
 
 Select **Latest summary** or **All summaries**, then **Regenerate Summaries** to use the current prompt on the original source messages. Each snippet also has a regenerate control, including promoted snippets with retained source ranges. Earlier context is bounded by the configured budget and excludes future summaries. Bulk regeneration stages replacements in chronological order and only commits after every response succeeds; cancellation or a model failure keeps the originals. It preserves layer structure, source ranges, and message visibility. Older snippets without source ranges can still be edited manually. A promoted snippet can cover a large original passage; if the backend rejects that input, the old summary is kept.
 
+### Memory notebook and archive search
+
+Open **Memory Database → Memory notebook** to keep facts that should survive summarization, such as a house rule, a character’s real name or a promise. Each bank has its own notebook. **Save notes** stores the text in the chat metadata alongside the summaries. The summarizer never rewrites it.
+
+- **Open .md** loads a local file into a draft. Review it before saving because saved text can be sent to your model. **Download .md** exports the editor contents, including unsaved edits, as `memory.md`. Files are exchanged manually. The extension does not watch your filesystem.
+- **Search** filters individual memories and opens matching layers. Choose **Archive** to find an original detail after a merge. **Add to notebook draft** copies an archived snippet from the active bank for review. Edit it down to the fact you need, then save. The archived original stays intact.
+- **Registered summaries** shows which summaries made it into the extension’s current block. **Pinned** shows protected summaries even when they did not fit. Use **Refresh** after a background update. Bank metadata and exports are under **Bank details and export**. Full database backups are under **Backups and maintenance**.
+- The current state, pins and newest summary have first priority. The extension then tries to fit the complete notebook inside the same budget before selecting keyword matches and other history. If it fits, the notebook appears in `<reference_notes>` before the narrative. An oversized notebook stays saved and the panel flags it.
+- Source edits and rollbacks keep your hand-written notes. Review them after changing the story. **Clear Memory** removes the active bank’s notebook too. JSON bank exports include the notebook. Importing an older bank without one replaces the current notes with an empty notebook.
+
 ### Keyword recall
 
-Under **Injection**, enable **Prioritize memories matching my latest message** to give older details a chance to return when the memory budget fills up. The option defaults to off. After current state, pins and the newest snippet, Summaryception tries to fit up to two matching snippets before filling the remaining space as usual. Selected memories stay in chronological order.
+Under **Injection**, enable **Prioritize memories matching my latest message** to give older details a chance to return when the memory budget fills up. The option defaults to off. After current state, pins, the newest snippet and any notebook, Summaryception tries to fit up to two matching snippets before filling the remaining space as usual. Selected memories stay in chronological order.
 
 The search uses whole words of at least three letters or digits from the last 2,000 characters of your latest visible message. It favors terms that appear in fewer snippets and skips some common English words. Only active snippets in the current bank are eligible. Scoring runs locally without an embedding service or VectHare.
 
