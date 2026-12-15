@@ -17,6 +17,7 @@
  *   prompt-toggles.js  prompt-manager toggles for default-connection requests
  *   summarize.js       summarizer calls, batching, catch-up and layer promotion
  *   scene-state.js     current-state block: rewritten after each batch, versioned for rollback
+ *   semantic-recall.js optional VectHare summary ranking
  *   injection.js       budgeted memory block and setExtensionPrompt registration
  *   events.js          SillyTavern event handlers and slash commands
  *   notebook.js        active-bank Markdown editor and file exchange
@@ -28,6 +29,7 @@
  * AGPL-3.0
  */
 
+import { recallSummaries } from './semantic-recall.js';
 import {
     EXTENSION_VERSION,
 } from './constants.js';
@@ -64,6 +66,7 @@ import {
 // ─── Initialization ──────────────────────────────────────────────────
 
 (async function init() {
+    globalThis.summaryception_recall = recallSummaries;
     const context = SillyTavern.getContext();
     const {
         eventSource,

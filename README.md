@@ -330,6 +330,15 @@ Under **Injection**, enable **Prioritize memories matching my latest message** t
 
 The search uses whole words of at least three letters or digits from the last 2,000 characters of your latest visible message. It favors terms that appear in fewer snippets and skips some common English words. Only active snippets in the current bank are eligible. Scoring runs locally without an embedding service or VectHare.
 
+### Optional VectHare semantic recall
+
+Install the matching [Dogoo9 VectHare fork](https://github.com/Dogoo9/VectHare) with summary indexing support. Configure its embedding provider and storage backend, open a chat, then select **Summaryception → Injection → VectHare semantic recall → Enable and sync**. Enable each bank and provider configuration separately. Without the bridge, normal Summaryception selection still works.
+
+- **What leaves the bank** — Sync sends active summary text through VectHare to your configured embedding provider and vector store. Search uses the last 2,000 characters of your latest visible user message. This index excludes raw messages, archived summaries, notebook notes and current state. VectHare’s separate original-message recall and summary-context features retain their own settings.
+- **How recall works** — Summaryception searches after the outgoing message arrives. It combines semantic and optional keyword rankings, giving extra weight to agreement. Up to two matches get priority after pins, current state, the newest summary and notebook. Results come from the active bank in chronological order and fit inside the existing budget. Search times out after 2.5 seconds. Provider outages fall back to regular selection.
+- **How to check it** — Use **Test Registration**, then open **Memory Database → Registered summaries**. Included semantic matches are labeled **VectHare match**. When every summary already fits, priorities can change without changing the prompt.
+- **Maintenance** — Sync runs in the background after bank changes. **Sync now** retries interrupted work and reconciles edited or removed summaries. **Remove index** turns off recall and deletes this bank’s index for the current provider without deleting local memory. Clearing the bank also requests removal when the matching bridge is available. Remove old indexes before switching providers, renaming a chat or uninstalling. Other configurations and unavailable stores may retain their copies.
+
 ### Checking an injection
 
 1. Open **Injection → Test Registration**. This uses the same budget check as generation, including the wrapper. Before measurement, token previews use an estimate of four characters per token. The inspector reports omitted snippets even when the block is empty.

@@ -6,7 +6,7 @@ import * as sources from '../source-signatures.js';
 import * as budget from '../memory-budget.js';
 import * as names from '../name-check.js';
 
-export function runtime(settings = {}, includeInit = false) {
+export function runtime(settings = {}, includeInit = false, vectorBridge = undefined) {
     const dom = new JSDOM(readFileSync(new URL('../settings.html', import.meta.url), 'utf8'), { url: 'https://sillytavern.local/' });
     const $ = jquery(dom.window);
     const requests = [], hides = [], messages = [];
@@ -40,6 +40,7 @@ export function runtime(settings = {}, includeInit = false) {
         Option: dom.window.Option, Blob, URL, crypto, AbortController, DOMException, performance,
         structuredClone, setTimeout, clearTimeout, console: { log() {}, warn() {}, error() {} },
         confirm: () => true, prompt: () => 'Test profile', toastr: toaster,
+        VectHareSummaryIndex: vectorBridge,
         SillyTavern: { getContext: () => ctx },
         sendSummarizerRequest: async (...args) => { requests.push(args); return respond(...args); },
         fetchOllamaModels: async () => [], testOpenAIConnection: async () => ({ success: true }),
@@ -48,13 +49,13 @@ export function runtime(settings = {}, includeInit = false) {
     };
     // The extension is split into ES modules. Evaluate them as one script (in
     // dependency order, imports/exports removed) so tests can reach internals.
-    const modules = ['constants', 'state', 'settings', 'util', 'store', 'ghosting', 'passages', 'run', 'prompt-toggles', 'summarize', 'scene-state', 'injection', 'events', 'notebook', 'memory-db-ui', 'settings-ui', 'connection-ui', 'index'];
+    const modules = ['constants', 'state', 'settings', 'util', 'store', 'ghosting', 'passages', 'run', 'prompt-toggles', 'summarize', 'scene-state', 'semantic-recall', 'injection', 'events', 'notebook', 'memory-db-ui', 'settings-ui', 'connection-ui', 'index'];
     let code = modules.map(name => readFileSync(new URL(`../${name}.js`, import.meta.url), 'utf8')
         .replace(/import\s*\{[\s\S]*?\}\s*from\s*['"][^'"]+['"];\s*/g, '')
         .replace(/^export\s*\{[\s\S]*?\};\s*$/m, '')).join('\n');
     code = includeInit ? code.replace('(async function init()', 'globalThis.initPromise = (async function init()') : code.split('(async function init()')[0];
     vm.createContext(globals);
-    vm.runInContext(code + '\nglobalThis.api = { showMemoryDatabaseModal, getSettings, getChatStore, getAllMemoryStores, getCharacterMemoryKey, getAssistantTurns, normalizeChatStore, maybeSummarizeTurns, summarizeOneBatch, runCatchup, maybePromoteLayer, beginSummarization, finishSummarization, abortSummarization, buildFullContext, assembleSummaryBlock, updateInjection, onGenerationStarted, onSourceMessageChanged, onMessageReceived, reconcileMemorySources, repairIfBranched, activateCharacterMemoryStore, validateMemoryImport, clearActiveMemory, bindUIEvents, initConnectionUI, updateUI, cleanSummarizerOutput, captureMemoryTarget, targetIsCurrent, onChatChanged, invalidateContextCache, regenerateSnippets, refreshSceneState, editSceneState, sceneStateInput, getMemoryAssemblyOptions, truncateMemoryStore, updateInjectionDebugOverlay, testCurrentConnectionHandler, isMemoryRunning: () => state.isSummarizing };', globals);
+    vm.runInContext(code + '\nglobalThis.api = { recallSummaries, showMemoryDatabaseModal, getSettings, getChatStore, getAllMemoryStores, getCharacterMemoryKey, getAssistantTurns, normalizeChatStore, maybeSummarizeTurns, summarizeOneBatch, runCatchup, maybePromoteLayer, beginSummarization, finishSummarization, abortSummarization, buildFullContext, assembleSummaryBlock, updateInjection, onGenerationStarted, onSourceMessageChanged, onMessageReceived, reconcileMemorySources, repairIfBranched, activateCharacterMemoryStore, validateMemoryImport, clearActiveMemory, bindUIEvents, initConnectionUI, updateUI, cleanSummarizerOutput, captureMemoryTarget, targetIsCurrent, onChatChanged, invalidateContextCache, regenerateSnippets, refreshSceneState, editSceneState, sceneStateInput, getMemoryAssemblyOptions, truncateMemoryStore, updateInjectionDebugOverlay, testCurrentConnectionHandler, isMemoryRunning: () => state.isSummarizing };', globals);
     const api = globals.api;
     Object.assign(api.getSettings(), { separateMemoryByCharacterCard: false, verbatimTurns: 2, turnsPerSummary: 3, connectionSource: 'completion', ...settings });
     const click = async (id, event = 'click') => {

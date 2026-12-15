@@ -556,6 +556,16 @@
                         <small class="sc-hint">After pins and the newest snippet, try up to two keyword matches from this bank. Uses the same budget and runs locally.</small>
                     </div>
 
+                    <div class="sc-card">
+                        <strong>VectHare semantic recall</strong>
+                        <p class="sc-hint">Enable for this bank to send its active summaries and your latest visible user message to VectHare’s configured embedding provider. Matches share the existing budget. This index excludes notes and archives.</p>
+                        <div id="sc_vector_status" class="sc-layer-stat" role="status"></div>
+                        <div class="sc-button-row">
+                            <button id="sc_vector_sync" class="menu_button" type="button" disabled>Enable and sync</button>
+                            <button id="sc_vector_remove" class="menu_button menu_button_danger" type="button" disabled>Remove index</button>
+                        </div>
+                    </div>
+
                     <div class="sc-row">
                         <label for="sc_injection_template">
                             <span>Wrapper template</span>

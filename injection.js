@@ -3,6 +3,7 @@
  * AGPL-3.0
  */
 
+import { rankSemanticMatches, refreshSemanticRecall } from './semantic-recall.js';
 import {
     assembleBudgetedMemory,
     createMeter,
@@ -65,6 +66,7 @@ function getMemoryAssemblyOptions() {
         const query = SillyTavern.getContext().chat?.findLast(msg => msg.is_user && !msg.is_system && !msg.is_hidden);
         rankKeywordMatches(narrative, query?.mes);
     }
+    rankSemanticMatches(narrative, store);
     const notes = store.notebookMarkdown.trim();
     if (notes) narrative.unshift({
         text: `<reference_notes>\n${notes}\n</reference_notes>`, order: -1, notebook: true,
@@ -242,6 +244,7 @@ function updateInjection() {
         }
         const s = getSettings();
 
+        refreshSemanticRecall();
         if (!s.enabled) {
             const info = setSummaryceptionExtensionPrompt('');
             log('Injection cleared because Summaryception is disabled:', info);

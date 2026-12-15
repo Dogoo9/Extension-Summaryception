@@ -3,6 +3,7 @@
  * AGPL-3.0
  */
 
+import { removeSemanticIndex } from './semantic-recall.js';
 import {
     MODULE_NAME,
 } from './constants.js';
@@ -455,6 +456,7 @@ function deleteMemoryBank(bankKey) {
         });
     }
     shownMigrationWarnings.clear();
+    void removeSemanticIndex(bankKey);
     return true;
 }
 
@@ -520,6 +522,7 @@ async function clearActiveMemory() {
     // memory. Ask again, instead of quietly re-hiding the oldest batch next reply.
     state.catchupDismissed = false;
     invalidateContextCache(store);
+    void removeSemanticIndex(target.key);
     await unghostAllMessages(store);
     if (!targetIsCurrent(target)) return;
     await persistMemoryDatabaseChange();

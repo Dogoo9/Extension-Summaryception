@@ -3,6 +3,7 @@
  * AGPL-3.0
  */
 
+import { bindSemanticRecall, recallSummaries } from './semantic-recall.js';
 import {
     INJECTION_POSITION_LABELS,
     MODULE_NAME,
@@ -238,6 +239,7 @@ function updateInjectionInspector(preview = assembleSummaryBlock()) {
         (() => {
             return report ? `<div class="sc-layer-stat">Budget: ${escapeHtml(report.meterLabel)}${report.measuredTokens != null ? ` · measured injection: ${report.measuredTokens} tokens` : ''}. Omitted from injection: ${report.omittedSnippets} snippets (still stored).${s.keywordRecall ? ` Keyword matches included: ${report.keywordMatches || 0}.` : ''}</div>` : '';
         })(),
+        report?.semanticMatches ? `<div class="sc-layer-stat">VectHare matches included: ${report.semanticMatches}</div>` : '',
         state.registeredInjectionReport?.notebookOmitted ? '<div class="sc-layer-stat">Notebook skipped. Shorten the notes or increase the memory budget.</div>' : '',
         state.registeredInjectionReport?.notebookIncluded ? '<div class="sc-layer-stat">Notebook included.</div>' : '',
         `<div class="sc-hint sc-prompt-check">${escapeHtml(state.promptCheck)}</div>`,
@@ -314,6 +316,7 @@ function bindCustomPromptUI() {
 }
 
 function bindUIEvents() {
+    bindSemanticRecall();
     $('#sc_enabled').on('change', async function () {
         abortSummarization();
         getSettings().enabled = $(this).prop('checked');
@@ -518,7 +521,7 @@ function bindUIEvents() {
     });
 
     $('#sc_test_injection').on('click', async function () {
-        await measureInjection();
+        if (!await recallSummaries()) await measureInjection();
         const ctx = SillyTavern.getContext();
         const registered = ctx.extensionPrompts?.[MODULE_NAME];
         if (!registered?.value) {

@@ -92,7 +92,9 @@ function selectionDetails(items, selected) {
         selectedIds: snippets.map(item => item.id).filter(Boolean),
         notebookIncluded: selected.some(item => item.notebook),
         notebookOmitted: items.some(item => item.notebook) && !selected.some(item => item.notebook),
-        keywordMatches: snippets.filter(item => item.score > 0).length,
+        keywordMatches: snippets.filter(item => item.keyword || (!item.semantic && item.score > 0)).length,
+        semanticMatches: snippets.filter(item => item.semantic).length,
+        semanticIds: snippets.filter(item => item.semantic).map(item => item.id),
     };
 }
 

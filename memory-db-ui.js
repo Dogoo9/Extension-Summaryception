@@ -156,6 +156,7 @@ function buildMemoryDatabaseHtml(snapshot) {
         ? `<div class="sc-db-migration-warning">⚠️ ${snapshot.migrationWarnings.map(escapeHtml).join('<br>')}</div>`
         : '';
     const registered = new Set(state.registeredInjectionReport?.selectedIds);
+    const semantic = new Set(state.registeredInjectionReport?.semanticIds);
     return warningsHtml + snapshot.banks.map((bank) => {
         const layerHtml = bank.layers
             .filter(layer => layer.snippets.length > 0)
@@ -168,7 +169,7 @@ function buildMemoryDatabaseHtml(snapshot) {
                             ? `merged ${sn.mergedCount} from L${sn.fromLayer}`
                             : 'meta';
                     const timestamp = sn.timestamp ? new Date(sn.timestamp).toLocaleString() : 'unknown time';
-                    const flags = [sn.pinned ? 'pinned' : '', sn.promoted ? 'promoted' : '', sn.regenerated ? 'regenerated' : '', sn.edited ? 'edited' : '',
+                    const flags = [included && semantic.has(sn.id) ? 'VectHare match' : '', sn.pinned ? 'pinned' : '', sn.promoted ? 'promoted' : '', sn.regenerated ? 'regenerated' : '', sn.edited ? 'edited' : '',
                         sn.childIds?.length ? `${sn.childIds.length} archived children` : '',
                         sn.lossy ? `lossy: dropped ${(sn.missingNames || []).join(', ') || 'names'}` : '']
                         .filter(Boolean)
