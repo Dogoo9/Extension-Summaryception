@@ -1,3 +1,4 @@
+import { factEntries } from './facts.js';
 /**
  * Summaryception — budgeted memory block and registration with setExtensionPrompt
  * AGPL-3.0
@@ -67,6 +68,7 @@ function getMemoryAssemblyOptions() {
         rankKeywordMatches(narrative, query?.mes);
     }
     rankSemanticMatches(narrative, store);
+    narrative.push(...factEntries(store, SillyTavern.getContext().chat));
     const notes = store.notebookMarkdown.trim();
     if (notes) narrative.unshift({
         text: `<reference_notes>\n${notes}\n</reference_notes>`, order: -1, notebook: true,

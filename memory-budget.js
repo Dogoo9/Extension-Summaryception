@@ -60,12 +60,13 @@ export function selectWithRecencyReserve(items, budget, measure) {
         return false;
     };
     for (const item of items) if (item.pinned) tryAdd(item, budget);
-    const unpinned = chronological(items.filter(item => !item.pinned && !item.notebook));
+    const unpinned = chronological(items.filter(item => !item.pinned && !item.notebook && !item.fact));
     const newest = [...unpinned].reverse();
     // The newest item may use the whole budget, so it is never crowded out by the reserve limit.
     if (newest.length) tryAdd(newest[0], budget);
     // Notes are user-authored and stay whole. Preserve pins and the latest event.
     for (const item of items) if (item.notebook) tryAdd(item, budget);
+    for (const item of items) if (item.fact) tryAdd(item, budget);
     const matches = newest.slice(1).filter(item => item.score > 0).sort((a, b) => b.score - a.score);
     let recalled = 0;
     for (const item of matches) {
@@ -85,11 +86,12 @@ function memoryItems(narrative) {
 }
 
 function selectionDetails(items, selected) {
-    const isSnippet = item => !item.state && !item.notebook;
+    const isSnippet = item => !item.state && !item.notebook && !item.fact;
     const snippets = selected.filter(isSnippet);
     return {
         omittedSnippets: items.filter(isSnippet).length - snippets.length,
         selectedIds: snippets.map(item => item.id).filter(Boolean),
+        includedFacts: selected.filter(item => item.fact).map(item => item.text),
         notebookIncluded: selected.some(item => item.notebook),
         notebookOmitted: items.some(item => item.notebook) && !selected.some(item => item.notebook),
         keywordMatches: snippets.filter(item => item.keyword || (!item.semantic && item.score > 0)).length,
@@ -125,7 +127,7 @@ export async function assembleBudgetedMemoryAsync(options, countTokens) {
         return Math.ceil(result);
     };
     const entries = memoryItems(options.narrative);
-    const newest = entries.filter(item => !item.notebook).sort((a, b) => b.order - a.order);
+    const newest = entries.filter(item => !item.notebook && !item.fact).sort((a, b) => b.order - a.order);
     const priority = entries.find(item => item.pinned) || newest[0];
     try {
         // Don't let a pessimistic estimate displace the first pin or newest
@@ -150,6 +152,7 @@ export async function assembleBudgetedMemoryAsync(options, countTokens) {
         // Bound tokenizer round trips even for very large imported banks.
         const candidates = new Set([
             ...entries.filter(item => item.pinned), ...newest.slice(0, 1), ...entries.filter(item => item.notebook),
+            ...entries.filter(item => item.fact),
             ...newest.filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, 2),
             ...entries.sort((a, b) => a.text.length - b.text.length),
         ]);

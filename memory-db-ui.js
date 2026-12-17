@@ -1,3 +1,4 @@
+import { factsHtml, bindFacts } from './facts-ui.js';
 /**
  * Summaryception — memory database viewer, bank export and legacy bank cleanup
  * AGPL-3.0
@@ -129,6 +130,7 @@ function getMemoryDatabaseSnapshot() {
             layers,
             archive: (store.archive || []).map(entry => ({ ...entry })),
             notebookMarkdown: store.notebookMarkdown,
+            facts: structuredClone(store.facts),
             sceneState: currentSceneState(store) ? { ...currentSceneState(store) } : null,
             stateVersions: (store.stateHistory || []).length,
         };
@@ -321,6 +323,7 @@ function showMemoryDatabaseModal() {
         </div>
         <div class="sc-db-body">
             ${notebookHtml}
+            ${factsHtml}
             <div class="sc-db-search-status" role="status"></div>
             <div id="sc_db_rendered" class="sc-db-rendered">${buildMemoryDatabaseHtml(snapshot)}</div>
             <details class="sc-db-json-wrap">
@@ -393,6 +396,7 @@ function showMemoryDatabaseModal() {
     };
 
     const notebook = bindNotebook(overlay, target, refreshDatabaseView);
+    bindFacts(overlay, target, refreshDatabaseView);
     const close = () => {
         if (notebook.dirty() && targetIsCurrent(target) && !confirm('Discard the unsaved notebook draft?')) return false;
         document.removeEventListener('keydown', keyHandler);
