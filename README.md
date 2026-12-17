@@ -386,3 +386,21 @@ If this saves your 500-turn adventure from amnesia, consider starring (https://g
 ## 📄 License
 
 AGPL-3.0
+
+### Structured memories and SQLite
+
+Open **Memory Database → Structured memories**. Choose a type, enter a subject and detail, then save. For example, a character anchor for Marcus could say “Deflects personal questions with dry humour.” Records are shared with all speakers in this bank, including beliefs and promises. Do not use them for private character knowledge.
+
+**Suggest from last 6 messages** sends up to six recent chat entries, including hidden entries, to the configured summarizer. Review the suggested draft before saving. It stays linked to those message positions and signatures. A changed or missing source suppresses it until the original messages return. Manual entries survive story edits. Pause an outdated record to preserve its history. Reset draft to start a manual entry.
+
+The bank holds up to 500 records in chat metadata. Active records compete individually for space, newest additions first, after pins, the newest summary and the notebook. Reopen the panel to check registration. Records travel with bank exports and are cleared by Clear Memory. VectHare continues to index active summaries only.
+
+#### Optional SQLite recovery copy
+
+On Linux with Node 24 or later and server plugins enabled, run this from the SillyTavern root for the standard extension directory. The link loads code from the extension as a server plugin, so review extension updates before restarting.
+
+```sh
+ln -s "$PWD/public/scripts/extensions/third-party/Extension-Summaryception/summaryception-memory.mjs" plugins/summaryception-memory.mjs
+```
+
+Restart SillyTavern and reload the browser. **Back up to SQLite** replaces the current chat and bank's structured records in the user's `summaryception.sqlite3`. **Restore from SQLite** replaces just those records in chat metadata after confirmation. Backups are manual and local. They exclude the notebook, summaries and raw messages. They are keyed by owner, chat ID and bank key, so renames may make them unreachable and reusing the same identifiers can expose an old backup. Clearing or deleting a chat leaves its backup intact. To remove a backup, overwrite it with an empty list before deleting the chat. Removing the plugin link and restarting disables SQLite without affecting live records.

@@ -1,3 +1,4 @@
+import { validFacts } from './facts.js';
 /**
  * Summaryception — memory banks: storage, normalization, character-card identity and migration
  * AGPL-3.0
@@ -37,6 +38,7 @@ function createEmptyChatStore() {
     return {
         layers: [],
         notebookMarkdown: '',
+        facts: [],
         summarizedUpTo: -1,
         ghostedIndices: [],           // Track which messages WE ghosted
         sourceSignatures: [],
@@ -71,6 +73,7 @@ function newSnippetId() {
 function normalizeChatStore(store) {
     if (!store || typeof store !== 'object') store = createEmptyChatStore();
     if (!Array.isArray(store.layers)) store.layers = [];
+    if (!validFacts(store.facts)) store.facts = [];
     if (typeof store.notebookMarkdown !== 'string') store.notebookMarkdown = '';
     // Text-only exports remain valid; wrap strings without requiring structured recall data.
     // Keep array identity: callers hold these arrays across reads and requests.
@@ -514,6 +517,7 @@ async function clearActiveMemory() {
     store.layers = [];
     store.archive = [];
     store.notebookMarkdown = '';
+    store.facts = [];
     store.stateHistory = [];
     store.summarizedUpTo = -1;
     store.sourceSignatures = [];
@@ -532,6 +536,7 @@ function validateMemoryImport(data) {
     const original = data?.store || data;
     if (!original || !Array.isArray(original.layers)) throw new Error('Expected a memory bank with layers.');
     const store = structuredClone(original);
+    if (store.facts !== undefined && !validFacts(store.facts)) throw new Error('Invalid structured memories.');
     if (store.notebookMarkdown != null && typeof store.notebookMarkdown !== 'string') throw new Error('Invalid notebook text.');
     // The database viewer's historical export format used {snippets} layer rows.
     store.layers = store.layers.map(layer => Array.isArray(layer) ? layer : layer?.snippets);
