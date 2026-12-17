@@ -768,3 +768,6 @@
 .sc-facts label { display: grid; gap: 4px; }
 .sc-facts .sc-db-state { overflow-wrap: anywhere; }
 .sc-facts .sc-notebook-actions { margin: 6px 0 0; }
+.sc-facts label:has(input[type="checkbox"]) { display: flex; align-items: center; }
+.sc-facts details > label { margin: 8px 0; }
+.sc-living { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20em; overflow: auto; font: inherit; }

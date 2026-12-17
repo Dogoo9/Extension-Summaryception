@@ -67,8 +67,8 @@ function getMemoryAssemblyOptions() {
         const query = SillyTavern.getContext().chat?.findLast(msg => msg.is_user && !msg.is_system && !msg.is_hidden);
         rankKeywordMatches(narrative, query?.mes);
     }
-    rankSemanticMatches(narrative, store);
     narrative.push(...factEntries(store, SillyTavern.getContext().chat));
+    rankSemanticMatches(narrative, store);
     const notes = store.notebookMarkdown.trim();
     if (notes) narrative.unshift({
         text: `<reference_notes>\n${notes}\n</reference_notes>`, order: -1, notebook: true,

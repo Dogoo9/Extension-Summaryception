@@ -1,3 +1,4 @@
+import { extractMemory } from './auto-memory.js';
 /**
  * Summaryception — summarizer calls, batching, catch-up and layer promotion
  * AGPL-3.0
@@ -81,11 +82,12 @@ import {
 // `template`, `systemPrompt` and `variables` let other memory records (the
 // current-state block) reuse the same connection, retry and toggle handling.
 async function callSummarizer(storyTxt, contextStr, {
-    extraInstructions = '', promotion = false, template: templateOverride = null,
+    profile = '', extraInstructions = '', promotion = false, template: templateOverride = null,
     systemPrompt: systemOverride = null, variables: extraVariables = {}, failureLabel = 'Summarization failed',
     failureHint = 'Source messages kept for retry.',
 } = {}) {
     const s = structuredClone(getSettings());
+    if (profile) Object.assign(s, { connectionSource: 'profile', connectionProfileId: profile });
     const variables = { ...extraVariables, player_name: getPlayerName(), context_str: contextStr || '(none yet)', story_txt: storyTxt };
     const template = templateOverride ?? (promotion
         ? (s.summarizerPromotionPrompt?.trim() ? s.summarizerPromotionPrompt : defaultSettings.summarizerPromotionPrompt)
@@ -263,6 +265,8 @@ async function summarizeOneBatchFromTurns(visibleTurns, run = state.activeRun) {
         await saveChatStore();
         if (targetIsCurrent(run.target)) await SillyTavern.getContext().saveChat?.();
     }
+    if (!runIsCurrent(run)) return true;
+    await extractMemory(run, endIdx);
     if (!runIsCurrent(run)) return true;
     await maybePromoteLayer(0, run);
     if (!runIsCurrent(run)) return true;

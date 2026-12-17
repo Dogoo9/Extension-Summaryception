@@ -131,6 +131,7 @@ function getMemoryDatabaseSnapshot() {
             archive: (store.archive || []).map(entry => ({ ...entry })),
             notebookMarkdown: store.notebookMarkdown,
             facts: structuredClone(store.facts),
+            factHashes: [...store.factHashes],
             sceneState: currentSceneState(store) ? { ...currentSceneState(store) } : null,
             stateVersions: (store.stateHistory || []).length,
         };
@@ -393,10 +394,11 @@ function showMemoryDatabaseModal() {
         overlay.querySelector('#sc_db_json').value = JSON.stringify(snapshot, null, 2);
         applyFilter();
         notebook.update();
+        refreshFacts();
     };
 
     const notebook = bindNotebook(overlay, target, refreshDatabaseView);
-    bindFacts(overlay, target, refreshDatabaseView);
+    const refreshFacts = bindFacts(overlay, target, refreshDatabaseView);
     const close = () => {
         if (notebook.dirty() && targetIsCurrent(target) && !confirm('Discard the unsaved notebook draft?')) return false;
         document.removeEventListener('keydown', keyHandler);
@@ -530,7 +532,7 @@ function showMemoryDatabaseModal() {
             const snippetIndex = Number.parseInt(snippetEl?.dataset.idx, 10);
 
             if (!bankKey || Number.isNaN(layerIndex) || Number.isNaN(snippetIndex)) return;
-            if (!confirm(`Roll back from memory #${snippetIndex + 1} in Layer ${layerIndex}? This memory and every newer one are removed, and their messages become visible again. A memory without a source range removes all summaries. Notebook notes stay saved. This cannot be undone.`)) return;
+            if (!confirm(`Roll back from memory #${snippetIndex + 1} in Layer ${layerIndex}? This memory and every newer one are removed, and their messages become visible again. A memory without a source range removes all summaries. Automatic records from affected ranges are removed. Personal notes stay saved. This cannot be undone.`)) return;
 
             const { store, layer, snippet } = getMemorySnippetByPath(bankKey, layerIndex, snippetIndex);
             if (!store || !Array.isArray(layer) || !snippet) {
