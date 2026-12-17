@@ -37,7 +37,7 @@ export function runtime(settings = {}, includeInit = false, vectorBridge = undef
     }])); toaster.clear = () => {};
     const globals = {
         ...sources, ...budget, ...names, $, document: dom.window.document, navigator: dom.window.navigator,
-        Option: dom.window.Option, Blob, URL, crypto, AbortController, DOMException, performance,
+        Option: dom.window.Option, Blob, URL, crypto, AbortController, AbortSignal, DOMException, performance,
         structuredClone, setTimeout, clearTimeout, console: { log() {}, warn() {}, error() {} },
         confirm: () => true, prompt: () => 'Test profile', toastr: toaster,
         VectHareSummaryIndex: vectorBridge,
@@ -49,7 +49,7 @@ export function runtime(settings = {}, includeInit = false, vectorBridge = undef
     };
     // The extension is split into ES modules. Evaluate them as one script (in
     // dependency order, imports/exports removed) so tests can reach internals.
-    const modules = ['constants', 'state', 'settings', 'util', 'store', 'ghosting', 'passages', 'run', 'prompt-toggles', 'summarize', 'scene-state', 'semantic-recall', 'facts', 'injection', 'events', 'facts-ui', 'notebook', 'memory-db-ui', 'settings-ui', 'connection-ui', 'index'];
+    const modules = ['constants', 'state', 'settings', 'util', 'store', 'ghosting', 'passages', 'run', 'prompt-toggles', 'summarize', 'scene-state', 'semantic-recall', 'facts', 'sqlite-memory', 'auto-memory', 'injection', 'events', 'facts-ui', 'notebook', 'memory-db-ui', 'settings-ui', 'connection-ui', 'index'];
     let code = modules.map(name => readFileSync(new URL(`../${name}.js`, import.meta.url), 'utf8')
         .replace(/import\s*\{[\s\S]*?\}\s*from\s*['"][^'"]+['"];\s*/g, '')
         .replace(/^export\s*\{[\s\S]*?\};\s*$/m, '')).join('\n');
@@ -66,6 +66,6 @@ export function runtime(settings = {}, includeInit = false, vectorBridge = undef
     const addTurns = (count, start = 0) => {
         for (let i = start; i < start + count; i++) ctx.chat.push({ is_user: true, name: 'Alex', mes: `Player action ${i}` }, { is_user: false, name: 'Mara', mes: `Reply ${i}` });
     };
-    return { api, $, dom, ctx, requests, hides, messages, click, addTurns, events, ready: globals.initPromise,
+    return { setFetch: fn => { globals.fetch = fn; }, api, $, dom, ctx, requests, hides, messages, click, addTurns, events, ready: globals.initPromise,
         respond: fn => { respond = fn; }, switchContext: value => { ctx = value; } };
 }

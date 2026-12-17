@@ -1,5 +1,6 @@
 // Optional VectHare integration. Keep rankings transient and text authoritative
 // in the active Summaryception bank. No provider credentials or vectors here.
+import { factEntries } from './facts.js';
 import { getSettings, log } from './settings.js';
 import { captureMemoryTarget, targetIsCurrent } from './run.js';
 import { measureInjection, updateInjection } from './injection.js';
@@ -37,7 +38,11 @@ function renderIndex(index, status) {
 }
 
 function summaryRows(store) {
-    return store.layers.flat().filter(sn => sn.text.trim()).map(({ id, text }) => ({ id, text }));
+    const rows = store.layers.flat().filter(sn => sn.text.trim()).map(({ id, text }) => ({ id, text }));
+    if (store.indexFacts) {
+        for (const { id, text } of factEntries(store, SillyTavern.getContext().chat)) rows.push({ id, text });
+    }
+    return rows;
 }
 
 function isCurrent(job) {

@@ -210,7 +210,20 @@ function firstSourceIndex(store) {
     return starts.every(Number.isInteger) ? Math.min(...starts) : 0;
 }
 
+function rewindFacts(store, dirty) {
+    if (!(dirty < store.factHashes?.length)) return false;
+    // A changed message invalidates its entire extraction window and all later
+    // windows, which may have used its facts as prior context.
+    const start = Math.min(dirty, ...store.facts.filter(row => row.source?.automatic
+        && row.source.start + row.source.hashes.length > dirty).map(row => row.source.start));
+    store.factHashes.length = start;
+    store.facts = store.facts.filter(row => !row.source?.automatic || row.source.start < start);
+    store.pendingBatches = 0;
+    return true;
+}
+
 function truncateMemoryStore(store, dirty) {
+    rewindFacts(store, dirty);
     const skippedThrough = firstSourceIndex(store) - 1;
     const keep = sn => sn.turnRange && sn.turnRange[1] < dirty;
     for (let i = 0; i < store.layers.length; i++) {
@@ -273,6 +286,11 @@ function reconcileMemorySources(changedHint = null) {
     getChatStore();
     let repaired = false;
     for (const [, store] of getAllMemoryStores()) {
+        const changed = firstSourceChange(store.factHashes, chat);
+        if (changed >= 0 && rewindFacts(store, changed)) {
+            invalidateContextCache(store);
+            repaired = true;
+        }
         let dirty = firstSourceChange(store.sourceSignatures, chat);
         const futureRanges = store.layers.flat().filter(sn => sn.turnRange?.[1] >= chat.length);
         if (store.summarizedUpTo >= chat.length || futureRanges.length) {

@@ -1,4 +1,5 @@
 // User-authored Markdown for the active bank. AGPL-3.0
+import { livingNotebook } from './facts.js';
 import { targetIsCurrent } from './run.js';
 import { persistMemoryDatabaseChange } from './store.js';
 import { updateInjection } from './injection.js';
@@ -8,6 +9,9 @@ import { getSettings } from './settings.js';
 const notebookHtml = `
     <details class="sc-notebook">
         <summary><strong>Memory notebook</strong><span class="sc-notebook-status" aria-live="polite"></span></summary>
+        <h4>Living notebook</h4>
+        <pre class="sc-living"></pre>
+        <h4>Personal notes</h4>
         <p>Write lasting facts for this bank. Saved notes stay through rollbacks and go into the prompt together if they fit after pins and the newest summary.</p>
         <textarea class="text_pole sc-notebook-text" rows="6" aria-label="Memory notebook in Markdown" placeholder="## Relationships&#10;- Mara owes Ivo a favor."></textarea>
         <div class="sc-notebook-actions">
@@ -33,6 +37,8 @@ function bindNotebook(overlay, target, refreshDatabaseView) {
     const dirty = () => editor.value !== saved;
     const current = () => overlay.isConnected && targetIsCurrent(target);
     const update = () => {
+        panel.querySelector('.sc-living').textContent = livingNotebook(store, target.chat)
+            || 'Enable extraction or run Backfill in Structured memories.';
         const report = state.registeredInjectionReport;
         const status = saving ? 'Saving…' : dirty() ? 'Unsaved draft' : !saved.trim() ? 'Add notes'
             : !getSettings().enabled ? 'Injection disabled' : report?.notebookIncluded ? 'Registered'

@@ -1,3 +1,4 @@
+import { autoSaveMemory } from './sqlite-memory.js';
 import { validFacts } from './facts.js';
 /**
  * Summaryception — memory banks: storage, normalization, character-card identity and migration
@@ -73,6 +74,7 @@ function newSnippetId() {
 function normalizeChatStore(store) {
     if (!store || typeof store !== 'object') store = createEmptyChatStore();
     if (!Array.isArray(store.layers)) store.layers = [];
+    if (!Array.isArray(store.factHashes)) store.factHashes = [];
     if (!validFacts(store.facts)) store.facts = [];
     if (typeof store.notebookMarkdown !== 'string') store.notebookMarkdown = '';
     // Text-only exports remain valid; wrap strings without requiring structured recall data.
@@ -502,7 +504,9 @@ async function activateCharacterMemoryStore() {
 }
 
 async function saveChatStore() {
+    const target = captureMemoryTarget();
     await SillyTavern.getContext().saveMetadata();
+    if (targetIsCurrent(target)) autoSaveMemory();
 }
 
 function getPlayerName() {
@@ -518,6 +522,8 @@ async function clearActiveMemory() {
     store.archive = [];
     store.notebookMarkdown = '';
     store.facts = [];
+    store.factHashes = [];
+    store.pendingBatches = 0;
     store.stateHistory = [];
     store.summarizedUpTo = -1;
     store.sourceSignatures = [];
@@ -536,6 +542,12 @@ function validateMemoryImport(data) {
     const original = data?.store || data;
     if (!original || !Array.isArray(original.layers)) throw new Error('Expected a memory bank with layers.');
     const store = structuredClone(original);
+    // A file import cannot opt a bank into model calls, vector sync or server writes.
+    for (const key of ['autoMemory', 'autoSQLite', 'indexFacts']) delete store[key];
+    if (store.factHashes != null && (!Array.isArray(store.factHashes)
+        || !store.factHashes.every(h => typeof h === 'string' && /^[a-z0-9]+\.[a-z0-9]+$/.test(h)))) {
+        throw new Error('Invalid extraction checkpoint.');
+    }
     if (store.facts !== undefined && !validFacts(store.facts)) throw new Error('Invalid structured memories.');
     if (store.notebookMarkdown != null && typeof store.notebookMarkdown !== 'string') throw new Error('Invalid notebook text.');
     // The database viewer's historical export format used {snippets} layer rows.

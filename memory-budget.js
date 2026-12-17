@@ -66,7 +66,8 @@ export function selectWithRecencyReserve(items, budget, measure) {
     if (newest.length) tryAdd(newest[0], budget);
     // Notes are user-authored and stay whole. Preserve pins and the latest event.
     for (const item of items) if (item.notebook) tryAdd(item, budget);
-    for (const item of items) if (item.fact) tryAdd(item, budget);
+    const facts = items.filter(item => item.fact).sort((a, b) => (b.score || 0) - (a.score || 0));
+    for (const item of facts) tryAdd(item, budget);
     const matches = newest.slice(1).filter(item => item.score > 0).sort((a, b) => b.score - a.score);
     let recalled = 0;
     for (const item of matches) {
