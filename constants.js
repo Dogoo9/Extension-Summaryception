@@ -5,7 +5,7 @@
 
 const MODULE_NAME = 'summaryception';
 const LOG_PREFIX = '[Summaryception]';
-const EXTENSION_VERSION = '5.6.0';
+const EXTENSION_VERSION = '5.7.1';
 
 // ═══════════════════════════════════════════════════════════════════════
 //  TUNING — Centralised operational constants.

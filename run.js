@@ -51,7 +51,8 @@ function transactionIsCurrent(transaction) {
 }
 
 function beginSummarization() {
-    if (state.isSummarizing) return null;
+    // All model-backed memory actions share this lock, including manual runs.
+    if (getSettings().pauseSummarization || state.isSummarizing) return null;
     state.currentAbortController = new AbortController();
     state.activeRun = { target: captureMemoryTarget(), controller: state.currentAbortController };
     state.isSummarizing = true;
@@ -82,7 +83,9 @@ function abortSummarization() {
 function updateProcessingUI() {
     const stopping = Boolean(state.activeRun?.controller.signal.aborted);
     $('#sc_stop_summarize').prop('disabled', !state.isSummarizing || stopping);
-    $('#sc_force_summarize, #sc_regenerate_latest').prop('disabled', state.isSummarizing);
+    const blocked = state.isSummarizing || getSettings().pauseSummarization;
+    $('#sc_force_summarize, #sc_regenerate_latest, .sc-db-snippet-redo-btn, .sc-db-state-refresh-btn, .sc-facts .sc-backfill, .sc-facts .sc-suggest')
+        .prop('disabled', blocked);
     $('#sc_backlog_progress').toggle(Boolean(state.activeRun?.backlog));
     $('#sc_cancel_backlog').prop('disabled', stopping);
     if (state.activeRun?.backlog) {
@@ -93,7 +96,8 @@ function updateProcessingUI() {
 }
 
 function runIsCurrent(run) {
-    return run && state.activeRun === run && !run.controller.signal.aborted && targetIsCurrent(run.target);
+    return run && state.activeRun === run && !run.controller.signal.aborted
+        && !getSettings().pauseSummarization && targetIsCurrent(run.target);
 }
 
 export {

@@ -326,15 +326,17 @@ function bindUIEvents() {
         await persistMemoryDatabaseChange();
     });
 
-    $('#sc_pause_summarization').on('change', function () {
+    $('#sc_pause_summarization').on('input change', function () {
         const s = getSettings();
-        s.pauseSummarization = $(this).prop('checked');
+        if (s.pauseSummarization === this.checked) return;
+        s.pauseSummarization = this.checked;
+        if (s.pauseSummarization) abortSummarization();
+        else updateProcessingUI();
         saveSettings();
 
         if (s.pauseSummarization) {
-            abortSummarization();
             toastr.info(
-                'Summarization paused. Existing summaries will continue to be injected. Use Summarize Now or unpause to catch up.',
+                'Summarization paused. Saved memory stays in the prompt. Uncheck Paused to generate new memories.',
                 'Summaryception',
                 { timeOut: TUNING.toastLonger }
             );
@@ -592,11 +594,12 @@ function bindUIEvents() {
     $('#sc_force_summarize').on('click', async function () {
         const s = getSettings();
         if (!s.enabled) { toastr.warning('Enable Summaryception first.'); return; }
+        if (s.pauseSummarization) return;
         if (state.isSummarizing) { toastr.warning('Already summarizing. Please wait.'); return; }
         await repairIfBranched();
         const target = captureMemoryTarget();
         if (target.store.summarizedUpTo < 0) await unghostAllMessages();
-        if (!targetIsCurrent(target)) return;
+        if (!targetIsCurrent(target) || getSettings().pauseSummarization) return;
         const turns = unsummarizedTurns(target.chat, target.store);
         $(this).prop('disabled', true).text(' Working…');
         try {
@@ -618,6 +621,7 @@ function bindUIEvents() {
     });
 
     $('#sc_regenerate_latest').on('click', async () => {
+        if (getSettings().pauseSummarization) return;
         const snippets = getChatStore().layers.flat().filter(sn => sn.turnRange)
             .sort((a, b) => a.turnRange[1] - b.turnRange[1]);
         const all = $('#sc_regenerate_scope').val() === 'all';

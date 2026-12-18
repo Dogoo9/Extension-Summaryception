@@ -116,7 +116,7 @@ async function callSummarizer(storyTxt, contextStr, {
     let lastError;
     try {
         for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
-            if (parent?.aborted) return '';
+            if (parent?.aborted || getSettings().pauseSummarization) return '';
             const request = new AbortController();
             let timer, onAbort;
             try {
@@ -133,7 +133,7 @@ async function callSummarizer(storyTxt, contextStr, {
                 const raw = await Promise.race([
                     sendSummarizerRequest(s, systemPrompt, prompt, { signal: request.signal }), cancelled,
                 ]);
-                if (parent?.aborted) return '';
+                if (parent?.aborted || getSettings().pauseSummarization) return '';
                 const result = cleanSummarizerOutput(raw);
                 if (!result) { const error = new Error('Empty response from summarizer'); error.retryable = true; throw error; }
                 return result;
@@ -179,7 +179,7 @@ async function maybeSummarizeTurns() {
         let choice;
         try { choice = await showCatchupDialog(overflow, Math.ceil(overflow / s.turnsPerSummary)); }
         finally { finishSummarization(run); }
-        if (!targetIsCurrent(target) || run.controller.signal.aborted) return;
+        if (!targetIsCurrent(target) || run.controller.signal.aborted || getSettings().pauseSummarization) return;
         if (choice === 'skip') {
             target.store.summarizedUpTo = visible[overflow - 1].index;
             invalidateContextCache(target.store);

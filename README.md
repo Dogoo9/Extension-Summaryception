@@ -225,6 +225,8 @@ All settings are adjustable from the SillyTavern Extensions panel:
 
 The settings panel keeps the status and everyday controls (on, paused, Summarize Now, Stop, Memory Database, Clear Memory) at the top, with the rest on tabs: Timing, Memory, Connection, Prompts, Injection and Tools. The panel reopens on the last tab used.
 
+**Paused** cancels pending summarization and blocks new summaries, regeneration, scene updates, fact suggestions and backfill. Saved memory stays in the prompt. You can still edit records and notes by hand. Uncheck **Paused** to resume on the next reply, or uncheck it and choose **Summarize Now** to catch up immediately.
+
 
 ## 🃏 Per-Character Memory Banks
 
