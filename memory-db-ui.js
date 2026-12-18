@@ -38,6 +38,7 @@ import {
     abortSummarization,
     captureMemoryTarget,
     targetIsCurrent,
+    updateProcessingUI,
 } from './run.js';
 import {
     regenerateSnippets,
@@ -395,6 +396,7 @@ function showMemoryDatabaseModal() {
         applyFilter();
         notebook.update();
         refreshFacts();
+        updateProcessingUI();
     };
 
     const notebook = bindNotebook(overlay, target, refreshDatabaseView);
@@ -652,6 +654,7 @@ function showMemoryDatabaseModal() {
     });
 
     document.body.appendChild(overlay);
+    updateProcessingUI();
     overlay.querySelector('#sc_db_filter').focus();
 }
 

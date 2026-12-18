@@ -52,7 +52,8 @@ import {
 } from './settings-ui.js';
 
 function onMessageReceived(messageIndex) {
-    if (!getSettings().enabled) return;
+    const settings = getSettings();
+    if (!settings.enabled || settings.pauseSummarization) return;
     try {
         const { chat } = SillyTavern.getContext();
         const msg = chat[messageIndex];
@@ -61,7 +62,7 @@ function onMessageReceived(messageIndex) {
             const target = captureMemoryTarget();
             clearTimeout(state.messageReceivedTimer);
             state.messageReceivedTimer = setTimeout(async () => {
-                if (!targetIsCurrent(target)) return;
+                if (!targetIsCurrent(target) || getSettings().pauseSummarization) return;
                 if (state.isSummarizing) {
                     state.activeRun.pendingSummaryTarget = target;
                     state.activeRun.pendingSummaryMessageIndex = messageIndex;
