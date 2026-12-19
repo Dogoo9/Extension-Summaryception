@@ -114,6 +114,15 @@
                     </div>
 
                     <div class="sc-row">
+                        <label class="checkbox_label" for="sc_compact_rp">
+                            <input type="checkbox" id="sc_compact_rp" />
+                            <span>Compact RP</span>
+                        </label>
+                        <small class="sc-hint">Use names and keywords to recall the current cast and related events. Allow up to ⅛ of context for memory (max 1,024 tokens) and target 40% for recent chat. Keeps stricter limits and respects 0. May summarize more often.</small>
+                        <div class="sc-layer-stat" id="sc_compact_status" hidden></div>
+                    </div>
+
+                    <div class="sc-row">
                         <label for="sc_snippets_per_layer">
                             <span>Snippets per layer</span>
                             <small class="sc-hint">When a layer has more, its oldest snippets merge into the next layer down.</small>

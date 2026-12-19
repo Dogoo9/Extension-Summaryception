@@ -24,7 +24,6 @@ import {
     log,
 } from './settings.js';
 import {
-    getChatStore,
     getSummarizedRangeStart,
     invalidateContextCache,
     saveChatStore,
@@ -176,11 +175,12 @@ function editSceneState(store, text) {
  * does not fit.
  */
 function sceneStateInjectionText(store, meter) {
-    if (!getSettings().stateBlockEnabled) return '';
+    const settings = getSettings();
+    if (!settings.stateBlockEnabled) return '';
     const latest = currentSceneState(store);
     if (!latest?.text?.trim()) return '';
-    const limit = stateTokenLimit();
-    const cap = meter.label === 'characters' ? limit * 4 : limit;
+    const limit = stateTokenLimit(settings) * (meter.label === 'characters' ? 4 : 1);
+    const cap = settings.compactRP ? Math.min(limit, Math.floor(meter.budget / 3)) : limit;
     const wrap = body => `<current_state as_of_message="${latest.through}">\n[How the story stands as of message ${latest.through}. Messages after it take precedence.]\n${body}\n</current_state>`;
     const lines = latest.text.trim().split('\n');
     while (lines.length > 1 && meter.count(wrap(lines.join('\n'))) > cap) lines.pop();
@@ -188,17 +188,10 @@ function sceneStateInjectionText(store, meter) {
     return meter.count(text) > cap ? '' : text;
 }
 
-function activeSceneState() {
-    return currentSceneState(getChatStore());
-}
-
 export {
-    STATE_HISTORY_LIMIT,
-    activeSceneState,
     currentSceneState,
     editSceneState,
     refreshSceneState,
     sceneStateInjectionText,
-    sceneStateInput,
     updateSceneState,
 };

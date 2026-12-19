@@ -5,7 +5,7 @@
 
 const MODULE_NAME = 'summaryception';
 const LOG_PREFIX = '[Summaryception]';
-const EXTENSION_VERSION = '5.7.1';
+const EXTENSION_VERSION = '5.8.0';
 
 // ═══════════════════════════════════════════════════════════════════════
 //  TUNING — Centralised operational constants.
@@ -29,9 +29,6 @@ const TUNING = Object.freeze({
     messageReceivedDelay:     500,      // ms — delay after new message before summarisation check
     chatChangedDelay:         100,      // ms — delay after chat switch before UI refresh
     catchupInterBatchDelay:   200,      // ms — breathing room between catchup batches
-
-    // ── Progress Reporting ─────────────────────────────────────────
-    ghostProgressInterval:    10,       // update toast every N messages during unghost
 
     // ── Toast Durations (ms) ───────────────────────────────────────
     // Named by intent so you can tune notification verbosity in one place.
@@ -147,6 +144,7 @@ const defaultSettings = Object.freeze({
     injectionDepth: 2,                    // Used only for in-chat injection. 0 = after the latest message on a normal send.
     injectionRole: 'system',              // 'system' | 'user' | 'assistant'
     keywordRecall: false,
+    compactRP: false,
     injectionScan: false,                 // Include summary block in World Info scans
 
     summarizerSystemPrompt: SUMMARIZER_SYSTEM_PROMPT,
@@ -294,12 +292,8 @@ export {
     INJECTION_POSITION_LABELS,
     LOG_PREFIX,
     MODULE_NAME,
-    NARRATIVE_PROMPT,
-    PROMOTION_PROMPT,
     PROMPT_PRESETS,
     RETRY_CONFIG,
-    STATE_PROMPT,
-    STATE_SYSTEM_PROMPT,
     SUMMARIZER_SYSTEM_PROMPT,
     SUPERSEDED_SYSTEM_PROMPT,
     TUNING,

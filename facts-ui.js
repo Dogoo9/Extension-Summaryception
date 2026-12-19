@@ -2,7 +2,7 @@
 import { extractMemory } from './auto-memory.js';
 import { sqliteFacts } from './sqlite-memory.js';
 import { getSettings, saveSettings } from './settings.js';
-import { activeFacts, factKinds, factCurrent, validFacts } from './facts.js';
+import { FACT_LIMIT, activeFacts, factKinds, factCurrent, validFacts } from './facts.js';
 import { messageSignature } from './source-signatures.js';
 import { targetIsCurrent, beginSummarization, finishSummarization } from './run.js';
 import { persistMemoryDatabaseChange, invalidateContextCache } from './store.js';
@@ -13,6 +13,7 @@ const factsHtml = `
 <details class="sc-facts">
     <summary><strong>Structured memories</strong></summary>
     <p>Active records can reach all speakers. Pause old facts to keep their history.</p>
+    <p class="sc-capacity"></p>
     <fieldset>
         <details open>
             <summary>Automatic memory for this bank</summary>
@@ -86,6 +87,8 @@ function bindFacts(overlay, target, refresh) {
         get('records').replaceChildren();
         get('progress').textContent = store.factHashes.length + ' of ' + chat.length + ' messages processed';
         const latest = new Set(activeFacts(store, chat, true));
+        const historical = store.facts.length - latest.size;
+        get('capacity').textContent = `${store.facts.length} of ${FACT_LIMIT} records stored · ${historical} historical or outdated. Pausing a record keeps its storage slot.`;
         for (const row of [...store.facts].reverse()) {
             const el = document.createElement('div');
             el.className = 'sc-db-state';
@@ -114,7 +117,7 @@ function bindFacts(overlay, target, refresh) {
 
     async function save(rows) {
         if (!current()) return;
-        if (!validFacts(rows)) throw new Error('Enter a subject and detail. Maximum 500 records per bank.');
+        if (!validFacts(rows)) throw new Error(`Enter a subject and detail. Maximum ${FACT_LIMIT} records per bank.`);
         const previous = store.facts;
         store.facts = rows;
         invalidateContextCache(store);

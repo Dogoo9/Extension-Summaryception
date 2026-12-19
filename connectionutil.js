@@ -69,7 +69,7 @@ function getProxyHeaders() {
         if (typeof ctx.getRequestHeaders === 'function') {
             return ctx.getRequestHeaders();
         }
-    } catch (e) { /* fallback */ }
+    } catch { /* fallback */ }
     return { 'Content-Type': 'application/json' };
 }
 

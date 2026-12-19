@@ -8,6 +8,8 @@ import { rankSemanticMatches, refreshSemanticRecall } from './semantic-recall.js
 import {
     assembleBudgetedMemory,
     createMeter,
+    memoryLimits,
+    focusFacts,
     rankKeywordMatches,
     assembleBudgetedMemoryAsync,
 } from './memory-budget.js';
@@ -59,16 +61,18 @@ function getMemoryAssemblyOptions() {
     const canonicalCount = deepest >= 0 ? store.layers[deepest].length : 0;
     // Keep previews local. Older ST tokenizers can make synchronous HTTP
     // requests for each candidate. Measure the assembled block on generation.
-    const meter = createMeter(s);
+    const { chat, maxContext } = SillyTavern.getContext();
+    const meter = createMeter(memoryLimits(s, maxContext));
     const narrative = snippets.map((sn, order) => ({
         id: sn.id, text: snippetText(sn), order, pinned: Boolean(sn.pinned), canonical: order < canonicalCount,
     }));
-    if (s.keywordRecall) {
-        const query = SillyTavern.getContext().chat?.findLast(msg => msg.is_user && !msg.is_system && !msg.is_hidden);
-        rankKeywordMatches(narrative, query?.mes);
-    }
-    narrative.push(...factEntries(store, SillyTavern.getContext().chat));
-    rankSemanticMatches(narrative, store);
+    const facts = factEntries(store, chat);
+    const query = (s.keywordRecall || s.compactRP)
+        ? chat?.findLast(msg => msg.is_user && !msg.is_system && !msg.is_hidden)?.mes : '';
+    if (query) rankKeywordMatches(narrative, query);
+    if (s.compactRP && query) rankKeywordMatches(facts, query);
+    rankSemanticMatches([...narrative, ...facts], store);
+    narrative.push(...(s.compactRP ? focusFacts(facts, query, chat) : facts));
     const notes = store.notebookMarkdown.trim();
     if (notes) narrative.unshift({
         text: `<reference_notes>\n${notes}\n</reference_notes>`, order: -1, notebook: true,
@@ -77,7 +81,7 @@ function getMemoryAssemblyOptions() {
     const stateText = sceneStateInjectionText(store, meter);
     if (stateText) narrative.unshift({ text: stateText, order: -2, pinned: true, state: true });
     return {
-        narrative,
+        narrative, compact: Boolean(s.compactRP), activeFactCount: facts.length,
         template: s.injectionTemplate || defaultSettings.injectionTemplate,
         meter,
     };
@@ -151,7 +155,7 @@ function getInjectionDebugSummary(value, position, depth, scan, role) {
 function injectionConfigurationKey() {
     const s = getSettings();
     return JSON.stringify([s.enabled, s.contextBudget, s.contextBudgetUnit, s.injectionTemplate,
-        s.injectionPosition, s.injectionDepth, s.injectionRole, s.injectionScan, s.keywordRecall, s.stateBlockEnabled, s.stateBlockTokenLimit]);
+        s.injectionPosition, s.injectionDepth, s.injectionRole, s.injectionScan, s.keywordRecall, s.compactRP, s.stateBlockEnabled, s.stateBlockTokenLimit]);
 }
 
 // SillyTavern emits GENERATE_AFTER_DATA for both text and chat completions.
@@ -270,7 +274,6 @@ export {
     assembleSummaryBlock,
     checkAssembledPrompt,
     getInjectionDepthValue,
-    getMemoryAssemblyOptions,
     measureInjection,
     setSummaryceptionExtensionPrompt,
     updateInjection,

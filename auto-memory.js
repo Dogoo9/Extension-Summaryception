@@ -1,4 +1,5 @@
 // Automated extraction and resumable backfill. AGPL-3.0
+import { subjectMatcher } from './memory-budget.js';
 import { getSettings } from './settings.js';
 import { callSummarizer } from './summarize.js';
 import { buildPassageFromRange } from './passages.js';
@@ -49,9 +50,15 @@ Record beliefs as beliefs. Never invent motives, overwrite locked entries or rep
             }
             const transaction = captureTransaction(run.target, end);
             const previous = activeFacts(store, chat, true);
+            // Surface recurring actors' existing slots even after long absences.
+            const recent = [...previous].reverse();
+            if (getSettings().compactRP) {
+                const mentioned = subjectMatcher(passage);
+                recent.sort((a, b) => Number(mentioned(b.subject)) - Number(mentioned(a.subject)));
+            }
             const context = [];
             let remaining = 8000;
-            for (const { kind, subject, slot, text, locked } of previous.slice(-60).reverse()) {
+            for (const { kind, subject, slot, text, locked } of recent.slice(0, 60)) {
                 const entry = { kind, subject, slot, text, locked };
                 remaining -= JSON.stringify(entry).length;
                 if (remaining < 0) break;

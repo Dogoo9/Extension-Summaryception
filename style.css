@@ -35,6 +35,16 @@
     gap: 10px;
 }
 
+.sc-settings #sc_context_budget {
+    flex: 1;
+    min-width: 0;
+}
+
+.sc-settings #sc_context_budget_unit {
+    width: auto;
+    max-width: 68%;
+}
+
 .sc-settings .sc-slider-row input[type="range"] {
     flex: 1;
 }

@@ -17,7 +17,7 @@ test('Paused blocks new runs and manual model actions while saved memory still r
     await r.ctx.eventSource.emit('MESSAGE_RECEIVED', 11);
     await r.ctx.eventSource.emit('GENERATION_STARTED', 'normal');
     await r.click('sc_force_summarize');
-    await r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat), 3);
+    await r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat));
     await r.api.summarizeOneBatch(r.api.getAssistantTurns(r.ctx.chat));
     await r.api.regenerateSnippets(store.layers[0]);
     await r.api.refreshSceneState();
