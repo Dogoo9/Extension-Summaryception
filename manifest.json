@@ -6,8 +6,8 @@
     "generate_interceptor": "summaryception_recall",
     "js": "index.js",
     "css": "style.css",
-    "author": "Lodactio",
-    "version": "5.8.0",
-    "homePage": "https://github.com/Lodactio/Extension-Summaryception",
+    "author": "Lodactio, Dogoo9",
+    "version": "6.0.0",
+    "homePage": "https://github.com/Dogoo9/Extension-Summaryception",
     "auto_update": true
 }

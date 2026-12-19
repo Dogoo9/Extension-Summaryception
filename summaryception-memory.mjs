@@ -1,7 +1,20 @@
-// Optional SillyTavern server plugin. Install by symlink. AGPL-3.0
+// Legacy 5.x server plugin for existing installations. AGPL-3.0
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
-import { validFacts } from './facts.js';
+
+const FACT_LIMIT = 500;
+const factKinds = ['Fact', 'Character anchor', 'Relationship', 'Belief', 'Promise', 'Event', 'Location', 'Inventory', 'Injury', 'Secret', 'Open thread', 'Development'];
+
+function validFacts(rows) {
+    return Array.isArray(rows) && rows.length <= FACT_LIMIT && rows.every(row =>
+        factKinds.includes(row?.kind) && typeof row.active === 'boolean'
+        && (row.slot == null || (typeof row.slot === 'string' && row.slot.length <= 150))
+        && (row.locked == null || typeof row.locked === 'boolean')
+        && [row.subject, row.text].every(value => typeof value === 'string' && value.trim() && value.length <= 1000)
+        && (row.source == null || (Number.isSafeInteger(row.source.start) && row.source.start >= 0
+            && Array.isArray(row.source.hashes) && row.source.hashes.length > 0 && row.source.hashes.length <= 40
+            && row.source.hashes.every(hash => typeof hash === 'string' && /^[a-z0-9]+\.[a-z0-9]+$/.test(hash)))));
+}
 
 export const info = { id: 'summaryception-memory', name: 'Summaryception', description: 'Per-user structured memory backups' };
 

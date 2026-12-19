@@ -1,58 +1,48 @@
-/**
- * Summaryception — settings access and logging
- * AGPL-3.0
- */
+// Independent settings leave a 5.x installation readable on downgrade.
+export const namespace = 'summaryception6';
+export const defaults = Object.freeze({
+    enabled: true, paused: false, perCard: true, recent: 12000, story: 2000, recall: 2000,
+    connectionSource: 'default', connectionProfileId: '', openaiUrl: '', openaiModel: '', openaiKey: '',
+    summarizerResponseLength: 1536, summarizerTimeoutMs: 180000, summarizerTemperature: 0.2,
+    injectionPosition: 'in_prompt', injectionDepth: 2, injectionRole: 'system', injectionScan: false,
+});
 
-import {
-    LOG_PREFIX,
-    MODULE_NAME,
-    defaultSettings,
-} from './constants.js';
+export const clamp = (n, min, max) => Math.min(max, Math.max(min, Math.floor(Number(n) || 0)));
 
-// ─── Settings access and logging ─────────────────────────────────────
-
-function log(...args) {
-    if (getSettings().debugMode) console.log(LOG_PREFIX, ...args);
-}
-
-function trace(...args) {
-    const s = getSettings();
-    if (s.debugMode && s.traceMode) {
-        const normalized = args.map((arg, idx) => (idx === 0 && typeof arg === 'string')
-            ? arg.toUpperCase()
-            : arg);
-        console.log(LOG_PREFIX, '[TRACE]', ...normalized);
-    }
-}
-
-function getSettings() {
-    const { extensionSettings } = SillyTavern.getContext();
-    if (!extensionSettings[MODULE_NAME]) {
-        extensionSettings[MODULE_NAME] = structuredClone(defaultSettings);
-    }
-    for (const key of Object.keys(defaultSettings)) {
-        if (!Object.hasOwn(extensionSettings[MODULE_NAME], key)) {
-            extensionSettings[MODULE_NAME][key] = structuredClone(defaultSettings[key]);
+export function settings(ctx) {
+    const all = ctx.extensionSettings;
+    if (!all[namespace]) {
+        const old = all.summaryception || {};
+        const next = { ...defaults };
+        for (const key of ['enabled', 'connectionSource', 'connectionProfileId', 'openaiUrl', 'openaiModel',
+            'openaiKey', 'summarizerTimeoutMs', 'summarizerTemperature', 'injectionPosition',
+            'injectionDepth', 'injectionRole', 'injectionScan']) {
+            if (old[key] != null) next[key] = old[key];
         }
+        next.paused = Boolean(old.pauseSummarization);
+        next.perCard = old.separateMemoryByCharacterCard !== false;
+        if (old.verbatimTokenBudget > 0) next.recent = Math.min(next.recent, old.verbatimTokenBudget);
+        if (old.summarizerResponseLength > 0) next.summarizerResponseLength = Number(old.summarizerResponseLength);
+        const cap = Math.min(old.contextBudget > 0 ? old.contextBudget / (old.contextBudgetUnit === 'characters' ? 4 : 1) : 4000,
+            old.compactRP && !old.scaleCompactRP ? 1024 : 4000);
+        next.story = Math.ceil(cap / 2);
+        next.recall = Math.floor(cap / 2);
+        // Never silently reroute an unsupported connection or turn off a user's keep-visible option.
+        if (!['default', 'profile', 'openai'].includes(next.connectionSource)) {
+            next.connectionSource = 'choose';
+            next.paused = true;
+        }
+        if (old.disableGhosting) next.keepVisible = true;
+        all[namespace] = next;
     }
-    const settings = extensionSettings[MODULE_NAME];
-    if (['structuredStateEnabled', 'stateTokenAllowance', 'characterNotesEnabled', 'characterNotesBudget'].some(key => Object.hasOwn(settings, key))) {
-        delete settings.structuredStateEnabled;
-        delete settings.stateTokenAllowance;
-        delete settings.characterNotesEnabled;
-        delete settings.characterNotesBudget;
-        SillyTavern.getContext().saveSettingsDebounced();
-    }
-    return settings;
+    return all[namespace];
 }
 
-function saveSettings() {
-    SillyTavern.getContext().saveSettingsDebounced();
+export function limits(config, maxContext) {
+    const window = Math.max(1, Number(maxContext) || 4096);
+    const recent = clamp(config.recent, 1, Math.floor(window * 0.4));
+    const total = Math.min(config.story + config.recall, Math.floor(window / 8));
+    const story = Math.min(total, Math.ceil(total * config.story / (config.story + config.recall || 1)));
+    const batch = Math.min(3000, Math.max(256, Math.floor(window / 6)));
+    return { recent, story, recall: total - story, total, batch, trigger: recent + Math.min(batch, Math.ceil(recent / 6)) };
 }
-
-export {
-    getSettings,
-    log,
-    saveSettings,
-    trace,
-};
