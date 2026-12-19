@@ -8,6 +8,7 @@ import {
     sendSummarizerRequest,
 } from './connectionutil.js';
 import {
+    memoryLimits,
     turnsOverTokenBudget,
 } from './memory-budget.js';
 import {
@@ -161,19 +162,23 @@ async function callSummarizer(storyTxt, contextStr, {
     }
 }
 
+function getTurnOverflow(target, turns) {
+    const s = memoryLimits(getSettings(), SillyTavern.getContext().maxContext);
+    const tokenOverflow = turnsOverTokenBudget({
+        chat: target.chat, turns, from: target.store.summarizedUpTo + 1, budget: Number(s.verbatimTokenBudget),
+    });
+    return { tokenOverflow, overflow: Math.max(turns.length - s.verbatimTurns, tokenOverflow) };
+}
+
 async function maybeSummarizeTurns() {
     const s = getSettings();
     if (!s.enabled || s.pauseSummarization || state.isSummarizing) return;
     const target = captureMemoryTarget();
     if (s.debugMode && s.traceMode) debugVisibleTurns(target.chat, target.store);
     const visible = unsummarizedTurns(target.chat, target.store);
-    const countOverflow = visible.length - s.verbatimTurns;
-    const tokenOverflow = turnsOverTokenBudget({
-        chat: target.chat, turns: visible, from: target.store.summarizedUpTo + 1, budget: Number(s.verbatimTokenBudget),
-    });
-    const overflow = Math.max(countOverflow, tokenOverflow);
+    const { overflow, tokenOverflow } = getTurnOverflow(target, visible);
     if (overflow <= 0) return;
-    if (countOverflow > s.turnsPerSummary * TUNING.backlogMultiplier && !state.catchupDismissed) {
+    if (overflow > s.turnsPerSummary * TUNING.backlogMultiplier && !state.catchupDismissed) {
         const run = beginSummarization();
         if (!run) return;
         let choice;
@@ -187,7 +192,7 @@ async function maybeSummarizeTurns() {
             await saveChatStore();
             return;
         }
-        if (choice === 'catchup') return runCatchup(visible, overflow);
+        if (choice === 'catchup') return runCatchup(visible);
         if (choice !== 'partial') return;
         state.catchupDismissed = true;
         return summarizeOneBatch(visible.slice(0, overflow));
@@ -278,17 +283,22 @@ async function summarizeOneBatchFromTurns(visibleTurns, run = state.activeRun) {
 }
 
 /**
- * @param {boolean} [drain] Summarize down to exactly verbatimTurns, including a
- *   final partial batch (explicit Force Summarize). Otherwise automatic catch-up
- *   leaves a partial remainder in the floating verbatim window, unless
- *   strictVerbatimWindow is enabled.
+ * @param {boolean} [drain] Also process a final partial batch. In automatic
+ *   mode a partial batch waits unless strict mode or token pressure requires it.
  */
-async function runCatchup(visibleTurns, overflow, drain = false) {
+async function runCatchup(visibleTurns, drain = false) {
     const run = beginSummarization();
     if (!run) return;
     const s = getSettings();
     const fullOnly = !drain && !s.strictVerbatimWindow;
-    const total = Math.max(1, fullOnly ? Math.floor(overflow / s.turnsPerSummary) : Math.ceil(overflow / s.turnsPerSummary));
+    // Count hysteresis can wait for a full batch, token pressure cannot.
+    const pending = turns => {
+        const { overflow, tokenOverflow } = getTurnOverflow(run.target, turns);
+        if (!fullOnly) return overflow;
+        const fullTurns = Math.floor(overflow / s.turnsPerSummary) * s.turnsPerSummary;
+        return Math.max(fullTurns, tokenOverflow);
+    };
+    const total = Math.max(1, Math.ceil(pending(visibleTurns) / s.turnsPerSummary));
     let completed = 0;
     run.backlog = { completed, total };
     updateProcessingUI();
@@ -304,8 +314,8 @@ async function runCatchup(visibleTurns, overflow, drain = false) {
     try {
         while (runIsCurrent(run)) {
             const turns = unsummarizedTurns(run.target.chat, run.target.store);
-            const remaining = turns.length - s.verbatimTurns;
-            if (remaining <= 0 || (fullOnly && remaining < s.turnsPerSummary)) break;
+            const remaining = pending(turns);
+            if (remaining <= 0) break;
             if (!await summarizeOneBatchFromTurns(turns.slice(0, remaining), run)) break;
             completed++;
             run.backlog.completed = completed;
@@ -316,8 +326,8 @@ async function runCatchup(visibleTurns, overflow, drain = false) {
         // One state update for the whole backlog, not one per batch.
         if (completed && runIsCurrent(run)) await updateSceneState(run);
         if (targetIsCurrent(run.target)) {
-            const left = unsummarizedTurns(run.target.chat, run.target.store).length - s.verbatimTurns;
-            const stopped = run.controller.signal.aborted || left >= (fullOnly ? s.turnsPerSummary : 1);
+            const left = pending(unsummarizedTurns(run.target.chat, run.target.store));
+            const stopped = run.controller.signal.aborted || left > 0;
             toastr.info(`${stopped ? 'Catch-up paused' : 'Catch-up complete'}: ${completed} batches saved.`, 'Summaryception');
         }
     } catch (error) {
@@ -342,7 +352,7 @@ async function showCatchupDialog(overflowCount, estimatedCalls) {
         <h3>🧠 Summaryception — Backlog Detected</h3>
         <div class="sc-catchup-dialog">
         <p>Summaryception detected <strong>${overflowCount} unsummarized turns</strong>
-        in this chat (beyond your ${s.verbatimTurns} verbatim limit).</p>
+        beyond your recent chat limits.</p>
         <p>This will require approximately <strong>${estimatedCalls} summarizer calls</strong> to process.</p>
         <hr>
         <div class="sc-catchup-options">
@@ -537,6 +547,7 @@ async function regenerateSnippets(snippets) {
 export {
     callSummarizer,
     maybeSummarizeTurns,
+    getTurnOverflow,
     regenerateSnippets,
     runCatchup,
     summarizeOneBatch,

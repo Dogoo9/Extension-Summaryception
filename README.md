@@ -326,6 +326,23 @@ Open **Memory Database → Memory notebook** to keep facts that should survive s
 - The current state, pins and newest summary have first priority. The extension then tries to fit the complete notebook inside the same budget before selecting keyword matches and other history. If it fits, the notebook appears in `<reference_notes>` before the narrative. An oversized notebook stays saved and the panel flags it.
 - Source edits and rollbacks keep your hand-written notes. Review them after changing the story. **Clear Memory** removes the active bank’s notebook too. JSON bank exports include the notebook. Importing an older bank without one replaces the current notes with an empty notebook.
 
+### Compact RP for small context windows
+
+Turn on **Memory → Compact RP** to prioritize the current cast and relevant events. It starts off. The panel shows the effective limits and how many active records reached the registered block. Turning it off restores the usual selection and budget settings. Summaries already written stay saved.
+
+| SillyTavern window | Memory cap including wrapper | Recent chat target |
+| --- | ---: | ---: |
+| 2,048 tokens | 256 | ~819 tokens |
+| 4,096 tokens | 512 | ~1,638 tokens |
+| 8,192 tokens | 1,024 | ~3,276 tokens |
+
+Memory gets up to one eighth of the window, capped at 1,024 tokens. A missing window size uses 4,096. A lower manual limit still wins. Character budgets use four characters per token. The same memory limit bounds prior summary context sent to the summarizer. Recent chat targets 40% of the window and keeps your lower word-for-word limit or a disabled limit. This can trigger more frequent summarization. Long messages, character cards, other extensions and reply space can still exceed the window. Check the final prompt in SillyTavern.
+
+- Use consistent names in structured records. Asking “What did Mara and Ivo learn at the tribunal?” promotes those subjects and related events. The last four visible messages also supply recent names and speakers. Aliases and pronouns can miss. The latest visible user message supplies local keywords even when the separate keyword setting is off.
+- Current state gets up to a third of the memory cap, trimmed by whole lines. Pins, the newest summary and your whole notebook still take priority. Keep them short. Compact RP initially leaves half the remaining space for up to two matching summaries, then lets records use leftover space. Matching records share a subject heading and keep their types. The stored records and optional VectHare index stay intact.
+- For a large cast, give each recurring character a short anchor and track changing properties in stable slots. A bank holds 500 records including previous versions. Review capacity in **Structured memories**. Automatic extraction looks for returning subjects before filling its prior-record list with recent entries.
+- Compact RP runs locally and adds no model call to rank memories. The optional VectHare integration can contribute semantic hits. Its separate lore and chat injections have their own budgets.
+
 ### Keyword recall
 
 Under **Injection**, enable **Prioritize memories matching my latest message** to give older details a chance to return when the memory budget fills up. The option defaults to off. After current state, pins, the newest snippet and any notebook, Summaryception tries to fit up to two matching snippets before filling the remaining space as usual. Selected memories stay in chronological order.
@@ -395,7 +412,7 @@ Open **Memory Database → Structured memories**. Choose a type, enter a subject
 
 **Suggest from last 6 messages** sends up to six recent chat entries, including hidden entries, to the configured summarizer. Review the suggested draft before saving. It stays linked to those message positions and signatures. A changed or missing source suppresses it until the original messages return. Manual entries survive story edits. Pause an outdated record to preserve its history. Reset draft to start a manual entry.
 
-The bank holds up to 500 records in chat metadata. Active records compete individually for space, newest additions first, after pins, the newest summary and the notebook. Reopen the panel to check registration. Records travel with bank exports and are cleared by Clear Memory. VectHare indexes active summaries by default. The separate record switch below adds structured memories.
+The bank holds up to 500 records in chat metadata. By default, active records compete individually for space, newest additions first, after pins, the newest summary and the notebook. Reopen the panel to check registration. Records travel with bank exports and are cleared by Clear Memory. VectHare indexes active summaries by default. The separate record switch below adds structured memories.
 
 #### Automatic memory and the living notebook
 

@@ -1,10 +1,11 @@
 // Structured bank records and source-aware injection. AGPL-3.0
 import { messageSignature } from './source-signatures.js';
 
+const FACT_LIMIT = 500;
 const factKinds = ['Fact', 'Character anchor', 'Relationship', 'Belief', 'Promise', 'Event', 'Location', 'Inventory', 'Injury', 'Secret', 'Open thread', 'Development'];
 
 function validFacts(rows) {
-    return Array.isArray(rows) && rows.length <= 500 && rows.every(row =>
+    return Array.isArray(rows) && rows.length <= FACT_LIMIT && rows.every(row =>
         factKinds.includes(row?.kind) && typeof row.active === 'boolean'
         && (row.slot == null || (typeof row.slot === 'string' && row.slot.length <= 150))
         && (row.locked == null || typeof row.locked === 'boolean')
@@ -47,9 +48,10 @@ function livingNotebook(store, chat) {
 
 function factEntries(store, chat) {
     return activeFacts(store, chat).map(row => ({
+        subject: row.subject, kind: row.kind, detail: row.text,
         fact: true, order: -1.5, id: 'fact-' + messageSignature({ mes: factKey(row) }),
         text: `[${row.kind}] ${row.subject} — ${row.text}`,
     })).reverse();
 }
 
-export { factKinds, validFacts, factCurrent, factEntries, activeFacts, factKey, livingNotebook };
+export { FACT_LIMIT, factKinds, validFacts, factCurrent, factEntries, activeFacts, factKey, livingNotebook };

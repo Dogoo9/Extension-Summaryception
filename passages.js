@@ -4,6 +4,7 @@
  */
 
 import {
+    memoryLimits,
     selectWithRecencyReserve,
 } from './memory-budget.js';
 import {
@@ -31,7 +32,7 @@ function debugVisibleTurns(chat, store) {
 
     for (let i = 0; i < chat.length; i++) {
         const m = chat[i];
-        if (!m.is_user && !m.is_system && !m.extra?.sc_ghosted && m.mes?.trim()?.length > 0) {
+        if (!m.is_user && !m.is_system && !m.is_hidden && !m.extra?.sc_ghosted && m.mes?.trim()?.length > 0) {
             visibleCount++;
             visibleIndices.push(i);
         }
@@ -59,7 +60,7 @@ function getAssistantTurns(chat) {
     for (let i = 0; i < chat.length; i++) {
         const m = chat[i];
         const isOurGhost = m.extra?.sc_ghosted === true;
-        const isAssistant = !m.is_user && (!m.is_system || isOurGhost);
+        const isAssistant = !m.is_user && (!(m.is_system || m.is_hidden) || isOurGhost);
         if (isAssistant && m.mes && m.mes.trim().length > 0) {
             turns.push({ index: i, mes: m.mes, name: m.name || 'Assistant' });
         }
@@ -100,7 +101,8 @@ function buildPassageFromRange(chat, startIdx, endIdx, includeMessageIndices = f
  * @param {number} downToLayer - Include this layer and all layers above it
  * @returns {string} - Combined context string, or '(none yet)'
  */
-function getContextBudgetCharacters(settings = getSettings()) {
+function getContextBudgetCharacters() {
+    const settings = memoryLimits(getSettings(), SillyTavern.getContext().maxContext);
     const amount = Math.max(1, Number(settings.contextBudget) || defaultSettings.contextBudget);
     return Math.floor(amount * (settings.contextBudgetUnit === 'characters' ? 1 : 4));
 }
@@ -167,8 +169,7 @@ function cleanSummarizerOutput(raw) {
 }
 
 function unsummarizedTurns(chat, store) {
-    return getAssistantTurns(chat).filter(turn => turn.index > store.summarizedUpTo
-        && !(chat[turn.index].is_hidden && !chat[turn.index].extra?.sc_ghosted));
+    return getAssistantTurns(chat).filter(turn => turn.index > store.summarizedUpTo);
 }
 
 export {

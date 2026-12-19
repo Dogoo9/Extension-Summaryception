@@ -29,7 +29,7 @@ test('routine normalization preserves array identities used during promotion', (
 test('stop locks the run until completion, aborts its request and catchup does not resume', async () => {
     const r = runtime(); r.addTurns(10);
     const d = deferred(); r.respond(() => d.promise);
-    const work = r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat), 8);
+    const work = r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat));
     await Promise.resolve();
     const signal = r.requests[0][3].signal;
     r.api.abortSummarization();
@@ -81,7 +81,7 @@ test('failed promotion leaves original arrays/snippets intact throughout request
 
 test('backlog summaries use every original player passage and keeps verbatim window', async () => {
     const r = runtime({ turnsPerSummary: 2 }); r.addTurns(7);
-    await r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat), 5);
+    await r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat));
     const store = r.api.getChatStore();
     // Automatic catch-up only writes full batches; the partial remainder floats in the verbatim window.
     assert.deepEqual(plain(store.layers[0].map(s => s.turnRange)), [[0, 3], [4, 7]]);
@@ -245,7 +245,7 @@ test('retired facts and recall are dropped from old banks/imports without losing
 test('Cancel Backlog aborts the in-flight batch, keeps completed batches, and Force can resume', async () => {
     const r = runtime({ turnsPerSummary: 2 }); r.addTurns(7); r.api.bindUIEvents();
     const d = deferred(); r.respond(() => r.requests.length === 1 ? 'First saved summary.' : d.promise);
-    const work = r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat), 5);
+    const work = r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat));
     while (r.requests.length < 2) await wait(10);
     assert.equal(r.$('#sc_backlog_progress')[0].style.display, '');
     assert.ok(r.$('#sc_backlog_status').text().includes('1 / 2'));
@@ -276,7 +276,7 @@ test('cancel after a batch commit finishes and saves its visibility without star
         if (r.hides.length === 1) r.api.abortSummarization();
     };
     const saves = []; r.ctx.saveMetadata = async () => saves.push(plain(r.api.getChatStore().ghostedIndices));
-    await r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat), 4);
+    await r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat));
     assert.equal(r.requests.length, 1);
     assert.deepEqual(plain(r.api.getChatStore().ghostedIndices), [0, 1, 2, 3, 4, 5]);
     assert.deepEqual(saves.at(-1), [0, 1, 2, 3, 4, 5]);
@@ -622,7 +622,7 @@ test('editing a skipped message keeps later memory, and a rollback keeps the ski
 
 test('reopening a chat leaves matching visibility untouched and never hides a skipped backlog', async () => {
     const r = runtime(); r.addTurns(11);
-    await r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat), 9);
+    await r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat));
     assert.equal(r.ctx.chat.filter(m => m.extra?.sc_ghosted).length, 18);
     let before = r.hides.length;
     await r.api.activateCharacterMemoryStore();
@@ -821,7 +821,7 @@ test('the next batch starts from the previous state, and a hand edit carries for
 
 test('a backlog catch-up updates the state once, with earlier batches as memory', async () => {
     const r = stateRuntime(); r.addTurns(11);
-    await r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat), 9);
+    await r.api.runCatchup(r.api.getAssistantTurns(r.ctx.chat));
     const stateCalls = r.requests.filter(isStateCall);
     assert.equal(stateCalls.length, 1);
     assert.equal(r.requests.length, 4);

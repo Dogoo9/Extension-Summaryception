@@ -321,7 +321,6 @@ async function repairIfBranched() {
 }
 
 export {
-    flaggedIndices,
     ghostMessagesUpTo,
     reconcileMemorySources,
     releaseStaleGhosts,

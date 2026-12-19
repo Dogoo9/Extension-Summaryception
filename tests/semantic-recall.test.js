@@ -119,3 +119,22 @@ test('keyword and semantic evidence share two slots and never repeat a snippet',
     assert.match(r.$('#sc_injection_inspector').text(), /Keyword matches included: 1/);
     assert.match(r.$('#sc_injection_inspector').text(), /VectHare matches included: 1/);
 });
+
+test('compact recall keeps the vector index complete and can surface a matching offstage fact', async () => {
+    const r = await fixture();
+    Object.assign(r.api.getSettings(), { compactRP: true, contextBudget: 180 });
+    r.ctx.chat[0].mes = 'Who betrayed Mara?';
+    r.store.indexFacts = true;
+    r.store.facts = ['Ivo', 'Mara', 'Elia', 'Galen', 'Tavi', 'Ren'].map(subject =>
+        ({ subject, kind: 'Fact', text: 'Guard of ' + subject, active: true }));
+    r.index.search = async rows => [rows.find(row => row.text === '[Fact] Ivo — Guard of Ivo').id];
+    await r.click('sc_vector_sync');
+    await tick();
+    assert.equal(r.syncs[0].filter(row => row.id.startsWith('fact-')).length, 6);
+    await r.api.recallSummaries();
+    assert.match(r.prompt(), /Ivo — \[Fact\] Guard of Ivo/);
+    assert.match(r.prompt(), /Mara — \[Fact\] Guard of Mara/);
+    assert.doesNotMatch(r.prompt(), /Ren|Tavi|Elia|Galen/);
+    assert.equal(r.syncs.length, 1);
+    assert.equal(Object.keys(r.ctx.extensionPrompts).length, 1);
+});

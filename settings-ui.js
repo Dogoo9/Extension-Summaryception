@@ -5,6 +5,9 @@
 
 import { bindSemanticRecall, recallSummaries } from './semantic-recall.js';
 import {
+    memoryLimits,
+} from './memory-budget.js';
+import {
     INJECTION_POSITION_LABELS,
     MODULE_NAME,
     PROMPT_PRESETS,
@@ -57,6 +60,7 @@ import {
 import {
     regenerateSnippets,
     runCatchup,
+    getTurnOverflow,
     summarizeOneBatch,
 } from './summarize.js';
 import {
@@ -110,6 +114,7 @@ function updateUI() {
         $('#sc_injection_depth').val(getInjectionDepthValue(s));
         $('#sc_injection_depth_val').text(getInjectionDepthValue(s));
         $('#sc_injection_role').val(s.injectionRole || defaultSettings.injectionRole);
+        $('#sc_compact_rp').prop('checked', Boolean(s.compactRP));
         $('#sc_keyword_recall').prop('checked', Boolean(s.keywordRecall));
         $('#sc_injection_scan').prop('checked', Boolean(s.injectionScan));
         if (s.summarizerSystemPrompt === SUPERSEDED_SYSTEM_PROMPT) {
@@ -155,7 +160,7 @@ function updateUI() {
         try {
             const { chat } = SillyTavern.getContext();
             ghostedCount = chat.filter(m => m.extra?.sc_ghosted).length;
-        } catch (e) { /* no chat loaded */ }
+        } catch { /* no chat loaded */ }
 
         let statsHtml = '';
         if (s.separateMemoryByCharacterCard) {
@@ -222,6 +227,12 @@ function updateInjectionInspector(preview = assembleSummaryBlock()) {
     const registered = SillyTavern.getContext().extensionPrompts?.[MODULE_NAME];
     const registeredValue = registered?.value || '';
     const report = state.registeredInjectionReport;
+    const limits = memoryLimits(s, SillyTavern.getContext().maxContext);
+    const unit = limits.contextBudgetUnit === 'characters' ? 'characters' : 'tokens';
+    const chatLimit = limits.verbatimTokenBudget ? '~' + limits.verbatimTokenBudget + ' tokens' : 'off';
+    const coverage = report?.activeFactCount != null ? ` · ${report.includedFacts.length} of ${report.activeFactCount} active records included` : '';
+    $('#sc_compact_status').prop('hidden', !s.compactRP).text(
+        `Memory cap ${limits.contextBudget} ${unit} · Recent chat target ${chatLimit}${coverage}`);
     const included = report?.selectedIds.length || 0;
     const total = included + (report?.omittedSnippets || 0);
     const summary = total ? `${included} of ${total} summaries registered` : 'No summaries yet';
@@ -237,7 +248,7 @@ function updateInjectionInspector(preview = assembleSummaryBlock()) {
         `<div class="sc-layer-stat">📌 Position: <strong>${escapeHtml(positionLabel)}</strong>${s.injectionPosition === 'in_chat' ? ` at depth ${getInjectionDepthValue(s)}` : ''} · role: <strong>${escapeHtml(s.injectionRole || 'system')}</strong> · World Info scan: <strong>${s.injectionScan ? 'on' : 'off'}</strong></div>`,
         `<div class="sc-layer-stat">📏 Preview: <strong>${(preview || '').length}</strong> chars / ~${estimateTokens(preview)} tokens · Registered: <strong>${registeredValue.length}</strong> chars / ~${estimateTokens(registeredValue)} tokens</div>`,
         (() => {
-            return report ? `<div class="sc-layer-stat">Budget: ${escapeHtml(report.meterLabel)}${report.measuredTokens != null ? ` · measured injection: ${report.measuredTokens} tokens` : ''}. Omitted from injection: ${report.omittedSnippets} snippets (still stored).${s.keywordRecall ? ` Keyword matches included: ${report.keywordMatches || 0}.` : ''}</div>` : '';
+            return report ? `<div class="sc-layer-stat">Budget: ${escapeHtml(report.meterLabel)}${report.measuredTokens != null ? ` · measured injection: ${report.measuredTokens} tokens` : ''}. Omitted from injection: ${report.omittedSnippets} snippets (still stored).${s.keywordRecall || s.compactRP ? ` Keyword matches included: ${report.keywordMatches || 0}.` : ''}</div>` : '';
         })(),
         report?.semanticMatches ? `<div class="sc-layer-stat">VectHare matches included: ${report.semanticMatches}</div>` : '',
         state.registeredInjectionReport?.notebookOmitted ? '<div class="sc-layer-stat">Notebook skipped. Shorten the notes or increase the memory budget.</div>' : '',
@@ -435,6 +446,12 @@ function bindUIEvents() {
         await persistMemoryDatabaseChange();
     });
 
+    $('#sc_compact_rp').on('change', function () {
+        getSettings().compactRP = $(this).prop('checked');
+        saveSettings();
+        updateInjection();
+    });
+
     $('#sc_context_budget').on('change', function () {
         getSettings().contextBudget = Math.max(1, parseInt($(this).val(), 10) || defaultSettings.contextBudget);
         saveSettings();
@@ -604,7 +621,8 @@ function bindUIEvents() {
         $(this).prop('disabled', true).text(' Working…');
         try {
             state.catchupDismissed = true;
-            if (turns.length > s.verbatimTurns) await runCatchup(turns, turns.length - s.verbatimTurns, true);
+            const { overflow } = getTurnOverflow(target, turns);
+            if (overflow > 0) await runCatchup(turns, true);
             else if (turns.length) await summarizeOneBatch(turns); // Explicit force may use the verbatim window.
             else toastr.info('Nothing to summarize.', 'Summaryception');
         } finally {

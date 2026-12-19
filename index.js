@@ -1,5 +1,5 @@
 /**
- * Summaryception v5.7.1 — Layered Recursive Summarization for SillyTavern
+ * Summaryception v5.8.0 — Layered Recursive Summarization for SillyTavern
  *
  * NON-DESTRUCTIVE: Uses SillyTavern's native /hide and /unhide commands
  * to exclude summarized messages from LLM context while keeping them
@@ -92,7 +92,7 @@ import {
     if (event_types.GENERATE_AFTER_DATA) eventSource.on(event_types.GENERATE_AFTER_DATA, checkAssembledPrompt);
     // GENERATION_STARTED runs before ST appends the outgoing user message.
     if (event_types.MESSAGE_SENT) eventSource.on(event_types.MESSAGE_SENT, () => {
-        if (getSettings().keywordRecall) return measureInjection();
+        if (getSettings().keywordRecall || getSettings().compactRP) return measureInjection();
     });
     for (const name of ['MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_SWIPE_DELETED', 'MESSAGE_DELETED', 'CHARACTER_MESSAGE_RENDERED']) {
         if (event_types[name]) eventSource.on(event_types[name], name === 'CHARACTER_MESSAGE_RENDERED' ? () => onSourceMessageChanged() : onSourceMessageChanged);

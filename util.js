@@ -23,7 +23,7 @@ function parseRetryAfter(error) {
         if (!isNaN(date.getTime())) {
             return Math.max(0, date.getTime() - Date.now());
         }
-    } catch (e) { /* ignore */ }
+    } catch { /* ignore */ }
     return null;
 }
 
