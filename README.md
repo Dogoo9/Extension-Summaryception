@@ -1,4 +1,4 @@
-# Summaryception 6
+# Summaryception
 
 A compact story memory for SillyTavern. The extension keeps recent dialogue live, maintains an editable Markdown checkpoint and looks up original messages when earlier details come back into play. It uses no external service for text search.
 
