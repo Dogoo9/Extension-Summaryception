@@ -1,5 +1,6 @@
 // Local retrieval over intact dialogue AND episode text. Nothing in the
 // inverted index is written to metadata or sent to an embedding service.
+import { layers, factLine, selectFacts } from './layers.js';
 import { checkpoint, eligible, speaker } from './memory.js';
 import { markdown, sections } from './story.js';
 import { messageSignature } from './source-signatures.js';
@@ -43,7 +44,8 @@ const stop = new Set(('the a an and or if for are is was were of what how when w
 
 function terms(text) {
     const words = text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]{2,}/gu) || [];
-    return new Set(words.filter(w => !stop.has(w)));
+    return new Set(words.filter(w => !stop.has(w)).map(w =>
+        /^(believes|believed|beliefs?|believing)$/.test(w) ? 'believe' : w));
 }
 
 export function episodeRows(bank) {
@@ -65,19 +67,29 @@ function buildIndex(bank, chat) {
     const rows = episodeRows(bank);
     const postings = new Map();
     let documents = 0;
-    const add = item => {
+    const add = (item, context = '') => {
         documents++;
-        for (const word of terms(item.text)) {
+        for (const word of terms(item.text + ' ' + context)) {
             if (!postings.has(word)) postings.set(word, []);
             postings.get(word).push(item);
         }
     };
-    for (const row of rows) add(row);
+    // Only episode captions leave this module for optional semantic search.
+    // Local search also finds arc titles and changes to older checkpoints.
+    const changes = new Map(bank.events.filter(e => e.text).map(e => [e.to, e]));
+    for (const row of rows) {
+        const event = changes.get(row.to);
+        const context = event?.text === row.text ? [event.arc, ...Object.values(event.changes || {})] : [];
+        add(row, context.filter(Boolean).join(' '));
+    }
+    const bySource = new Map();
     for (let i = 0; i < bank.hashes.length; i++) {
         if (!bank.hashes[i] || !eligible(chat[i])) continue;
-        add({ raw: true, from: i, to: i, text: speaker(chat[i]) + ': ' + chat[i].mes.trim() });
+        const item = { raw: true, from: i, to: i, text: speaker(chat[i]) + ': ' + chat[i].mes.trim() };
+        bySource.set(i, item);
+        add(item);
     }
-    const value = { chat, events: bank.events, legacy: bank.legacy, rows, postings, documents };
+    const value = { chat, events: bank.events, legacy: bank.legacy, rows, postings, documents, bySource };
     indexes.set(bank, value);
     return value;
 }
@@ -96,8 +108,36 @@ function excerpt(text, query, max) {
     return (start ? '…' : '') + text.slice(start, start + max).trim() + (start + max < text.length ? '…' : '');
 }
 
-export function retrieve(bank, chat, query, vectorIds = []) {
-    const { postings, rows, documents } = buildIndex(bank, chat);
+// Find the following reply to an earlier exchange even if the question
+// about the same object was worded differently ("Where did you put it?").
+function followUp(item, bySource, chat, words, postings) {
+    if (!item || chat[item.to].is_user) return null;
+    const name = speaker(chat[item.to]);
+    const message = terms(chat[item.to].mes);
+    let match = null;
+    for (const word of words) {
+        if (!message.has(word)) continue;
+        const questions = postings.get(word);
+        for (let i = questions.length - 1; i >= 0; i--) {
+            const row = questions[i];
+            if (!row.raw || row.to <= item.to || row.to < match?.to) break;
+            if (!chat[row.to].is_user) continue;
+            const answer = bySource.get(row.to + 1);
+            if (answer && !chat[answer.to].is_user && speaker(chat[answer.to]) === name) {
+                match = answer;
+                break;
+            }
+        }
+    }
+    return match;
+}
+
+export function asksAboutPast(query) {
+    return /\b(?:originally|previously|used to|before|then|past|earlier|first|original|flashback|history|changed|moved from)\b/i.test(query);
+}
+
+export function retrieve(bank, chat, query, vectorIds = [], facts = []) {
+    const { postings, rows, documents, bySource } = buildIndex(bank, chat);
     const weights = new Map();
     const collect = (text, strength) => {
         for (const word of terms(text)) {
@@ -108,6 +148,7 @@ export function retrieve(bank, chat, query, vectorIds = []) {
         }
     };
     collect(query, 1);
+    const direct = [...weights.keys()];
     // Names and subjects from the recent scene can resolve short follow-ups.
     let visible = 0;
     for (let i = chat.length - 1; i >= bank.hashes.length && visible < 4; i--) {
@@ -120,14 +161,36 @@ export function retrieve(bank, chat, query, vectorIds = []) {
     for (const [word, weight] of weights) {
         for (const item of postings.get(word)) scores.set(item, (scores.get(item) || 0) + weight);
     }
+    // Prefer a concrete source over incidental references to the same names.
+    // Lexical matches for the subject still work if the model omitted a fact.
+    let linked = false;
+    for (const fact of facts) {
+        const item = bySource.get(fact.source);
+        if (item && [...terms(fact.subject + ' ' + fact.key)].some(w => direct.includes(w))) {
+            linked = true;
+            scores.set(item, (scores.get(item) || 0) + 1);
+        }
+    }
     const byId = new Map(rows.map(row => [row.id, row]));
     for (const [i, id] of vectorIds.slice(0, 6).entries()) {
         const row = byId.get(id);
         if (row) scores.set(row, (scores.get(row) || 0) + 1 / (i + 1));
     }
-    const ranked = [...scores.keys()].sort((a, b) => scores.get(b) - scores.get(a) || b.to - a.to);
+    // Resolve a belief question against what the subject believes and the
+    // separately stated truth, even when both names recur throughout a chat.
+    if (/\b(?:believ\w*|beliefs?|thinks?|knows?|knew|truth|secrets?)\b/i.test(query)) {
+        const other = direct.filter(w => w !== 'believe');
+        for (const row of scores.keys()) {
+            if (/\b(?:knows?|knew|believ\w*|thought|thinks?|secrets?|actually|truth|unaware|suspects?)\b/i.test(row.text)
+                && other.some(w => terms(row.text).has(w))) scores.set(row, scores.get(row) + 0.5);
+        }
+    }
+    const minimum = linked ? 0.4 : 0;
+    const ranked = [...scores.keys()]
+        .filter(item => scores.get(item) >= minimum || (item.id && vectorIds.includes(item.id)))
+        .sort((a, b) => scores.get(b) - scores.get(a) || b.to - a.to);
     const relevant = ranked.filter(x => !x.raw);
-    const originals = ranked.filter(x => x.raw);
+    const originals = ranked.filter(x => x.raw && scores.get(x) >= (scores.get(ranked[0]) || 0) * 0.08);
     const latest = rows.filter(x => x.to != null && !x.record).sort((a, b) => b.to - a.to);
     // Reserve both a direct quotation and the latest transition. A matching
     // summary can locate an original even for a semantic-only query.
@@ -139,27 +202,30 @@ export function retrieve(bank, chat, query, vectorIds = []) {
             raw: true, from: best.to, to: best.to, text: speaker(m) + ': ' + m.mes.trim(),
         });
     }
-    // A user may name an item and receive a pronoun-only reply.
-    const first = originals[0]?.to;
-    if (first != null && chat[first].is_user && bank.hashes[first + 1]) {
-        const next = chat[first + 1];
-        if (eligible(next) && !next.is_user && !originals.slice(0, 3).some(row => row.to === first + 1)) {
-            originals.splice(1, 0, { raw: true, from: first + 1, to: first + 1, text: speaker(next) + ': ' + next.mes.trim() });
-        }
-    }
-    const order = [...rows.filter(x => x.pinned), originals[0], latest[0], best, originals[1], ...relevant.slice(1, 5),
-        ...originals.slice(2, 12), ...latest.slice(1, 3)];
+    const termsByWeight = [...weights.keys()].sort((a, b) => weights.get(b) - weights.get(a));
+    const pair = followUp(originals[0], bySource, chat, direct, postings);
+    const pairs = originals.slice(0, 3).flatMap(item => {
+        const answer = chat[item.to].is_user && bySource.get(item.to + 1);
+        return answer && !chat[item.to + 1].is_user ? [item, answer] : [item];
+    });
+    const order = [...rows.filter(x => x.pinned), originals[0], pair, latest[0], best,
+        ...pairs, ...relevant.slice(1, 5), ...originals.slice(3, 12)];
+    const { inactive } = layers(bank);
+    const historical = asksAboutPast(query);
     const seen = new Set();
     const result = [];
     for (const item of order) {
-        if (!item || seen.has(item.text)) continue;
+        if (!item) continue;
+        if (seen.has(item.text)) continue;
+        if (item.raw && !historical && inactive.has(item.to)) continue;
         seen.add(item.text);
         result.push(item);
     }
-    return { items: result, words: [...weights.keys()].sort((a, b) => weights.get(b) - weights.get(a)) };
+    return { items: result, words: termsByWeight };
 }
 
 function label(row) {
+    if (row.arc) return 'Arc #' + row.from + '–' + row.to;
     if (row.raw) return 'Original #' + row.to;
     if (row.to == null) return 'Legacy note';
     return (row.record ? 'Record ' : 'Event ') + '#' + row.from + '–' + row.to;
@@ -189,7 +255,19 @@ export function assemble(bank, chat, limits, query = queryFor(chat), vectorIds =
         }
     }
     const heading = bank.hashes.length ? 'Story through #' + (bank.hashes.length - 1) + '\n' : 'Story\n';
+    const scene = chat.slice(Math.max(bank.hashes.length, chat.length - 4)).filter(eligible)
+        .map(m => speaker(m) + ' ' + m.mes.slice(-400)).join(' ');
+    const { arcs } = layers(bank);
+    const currentArc = arcs.at(-1)?.title;
+    const arcLine = currentArc ? 'Current arc · ' + currentArc + '\n' : '';
+    const factHeading = 'Current facts (beliefs belong to the named character)\n';
     const full = markdown(story);
+    // Reserve space for an intact scene even under pressure from a large cast.
+    const factRoom = Math.max(0, Math.floor(room * 0.4), room - full.length - heading.length);
+    const facts = selectFacts(bank, query, scene, factRoom - factHeading.length - arcLine.length - 2);
+    const factBlock = (arcLine.length <= factRoom ? arcLine : '')
+        + (facts.length ? factHeading + facts.map(factLine).join('\n') : '');
+    if (factBlock) room -= factBlock.length + 1;
     if (full) {
         const parts = {};
         const lines = sections.map(k => story[k]?.split('\n').filter(s => s.trim()) || []);
@@ -212,12 +290,22 @@ export function assemble(bank, chat, limits, query = queryFor(chat), vectorIds =
             left -= heading.length + body.length + 1;
         }
     }
+    if (factBlock) {
+        knowledge.push(factBlock.trimEnd());
+        left -= factBlock.length + 1;
+        report.covered ||= facts.length > 0;
+    }
+    report.facts = facts.length;
     let recall = Math.min(left, limits.recall * 4) - history.length - 1;
     if (recall > 60) {
-        const { items, words } = retrieve(bank, chat, query, vectorIds);
+        const { items, words } = retrieve(bank, chat, query, vectorIds, facts);
+        const arc = arcs.findLast(a => a.title && a !== arcs.at(-1)
+            && words.some(w => terms(a.title).has(w)));
+        if (arc) items.splice(1, 0, { arc: true, from: arc.from, to: arc.to,
+            text: arc.title + ' — ' + (arc.count > 1 ? arc.first + ' … ' : '') + arc.last });
         for (const item of items) {
             const prefix = label(item) + ' · ';
-            const space = Math.min(recall - prefix.length - 6, 1150);
+            const space = Math.min(recall - prefix.length - 6, item.raw ? 480 : 360);
             if (space < 60) break;
             const speakerName = item.raw ? speaker(chat[item.to]) + ': ' : '';
             const quote = speakerName + excerpt(item.text.slice(speakerName.length), words, Math.max(1, space - speakerName.length));

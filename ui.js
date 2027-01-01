@@ -1,3 +1,5 @@
+import { layers } from './layers.js';
+import { t as tr } from './translate.js';
 import { bindEditor } from './editor.js';
 import { checkpoint } from './memory.js';
 import { plan } from './recall.js';
@@ -54,10 +56,16 @@ function configure(engine, root) {
     el('pause_summarization').dataset.field = 'paused';
     for (const field of [...fields, el('enabled'), el('pause_summarization')]) {
         const key = field.dataset.field;
-        if (field.type === 'checkbox') field.checked = Boolean(config[key]);
+        if (key === 'visibility') field.value = config.keepVisible ? 'full' : config.ghosting ? 'ghost' : 'prompt';
+        else if (field.type === 'checkbox') field.checked = Boolean(config[key]);
         else field.value = config[key] ?? '';
         field.onchange = () => {
-            if (field.type === 'checkbox') config[key] = field.checked;
+            const hidden = engine.ghosted;
+            if (key === 'visibility') {
+                config.keepVisible = field.value === 'full';
+                config.ghosting = field.value === 'ghost';
+                engine.recovering = false;
+            } else if (field.type === 'checkbox') config[key] = field.checked;
             else if (field.type === 'number') {
                 if (field.value !== '') config[key] = clamp(field.value, Number(field.min), Number(field.max));
                 field.value = config[key];
@@ -68,6 +76,7 @@ function configure(engine, root) {
             engine.info = '';
             if (key === 'perCard') engine.activate();
             else engine.preview();
+            if (hidden !== engine.ghosted) engine.context().saveMetadataDebounced?.();
         };
     }
 }
@@ -124,9 +133,13 @@ export function bindUI(engine, root) {
         meter('usage', report?.tokens || 0, report?.limits.total ?? budget.total, report?.estimated ?? false);
         set('limit_hint', 'Story and pins · ' + number(budget.story) + '   /   Earlier evidence · ' + number(budget.recall));
         meter('live', step?.total || 0, budget.recent);
-        set('recent', config.keepVisible ? 'Compacted messages also stay visible.' :
+        set('recent', config.keepVisible ? tr`Compacted messages stay in the prompt.` :
             'Auto-compacts at about ' + number(budget.trigger) + ' tokens.');
         set('count', (t?.bank.events.filter(e => e.text).length || 0) + (t?.bank.legacy.length ? ' + ' + t.bank.legacy.length + ' imported' : ''));
+        const view = t && layers(t.bank);
+        set('arc_count', number(view?.arcs.length || 0));
+        set('fact_count', number(view?.facts.length || 0));
+        set('hidden_count', number(engine.ghosted));
         set('sources', report?.sources.length || 0);
         set('omissions', report?.warnings.join(' ') || '');
         el('preview').value = report?.text || 'No memory registered.';
@@ -137,7 +150,7 @@ export function bindUI(engine, root) {
         const scene = t && checkpoint(t.bank);
         const through = t?.bank.hashes.length || 0;
         set('scene_through', through ? 'Through #' + (through - 1) : '');
-        set('checkpoint', [scene?.Scene, scene?.['Open threads'] && 'Open threads\n' + scene['Open threads']].filter(Boolean).join('\n\n')
+        set('checkpoint', [view?.arcs.at(-1)?.title, scene?.Scene, scene?.['Open threads'] && 'Open threads\n' + scene['Open threads']].filter(Boolean).join('\n\n')
             || 'The scene will appear after the first compaction. You can add notes now.');
         for (const id of ['view_database', 'backup', 'restore', 'clear', 'export_md', 'import_md']) el(id).disabled = !t || busy;
         el('once').disabled = !t || !enabled || busy || step.to < 0;

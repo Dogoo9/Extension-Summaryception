@@ -1,11 +1,13 @@
 // Append-only event history. Checkpoints contain only the sections that changed.
 // A branch can be replayed up to any intact event without another model call.
+import { validateLayers } from './layers.js';
+import { t } from './translate.js';
 import { namespace, settings } from './settings.js';
 import { messageSignature, firstSourceChange } from './source-signatures.js';
 import { sections } from './story.js';
 
 export function eligible(m) {
-    return !!m && (!m.is_system || !!m.extra?.sc_ghosted) && !m.is_hidden &&
+    return !!m && (!m.is_system || m.extra?.sc_ghosted === true) && !m.is_hidden &&
         !m.extra?.tool_invocations && typeof m.mes === 'string' && !!m.mes.trim();
 }
 
@@ -39,11 +41,15 @@ export function identity(ctx) {
 }
 
 export function bankKey(ctx) {
-    return settings(ctx).perCard ? identity(ctx).key : 'chat';
+    if (!settings(ctx).perCard) return 'chat';
+    // ST changes characterId for each speaker. The idle v6 group bank is
+    // already scoped to this group's chat metadata, including its branches.
+    if (ctx.groupId != null) return 'character:unknown';
+    return identity(ctx).key;
 }
 
 export function blank() {
-    return { version: 6, pinned: '', hashes: [], events: [], legacy: [] };
+    return { version: 7, pinned: '', hashes: [], events: [], legacy: [] };
 }
 
 export function checkpoint(bank) {
@@ -89,7 +95,7 @@ export function migrate(old, chat) {
         if (!text) continue;
         const [from, to] = item.turnRange || [null, null];
         if (to != null && (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > to || to > cutoff)) continue;
-        if (to != null && chat.slice(from, to + 1).some(m => m.is_hidden || (m.is_system && !m.extra?.sc_ghosted))) continue;
+        if (to != null && chat.slice(from, to + 1).some(m => m.is_hidden || (m.is_system && m.extra?.sc_ghosted !== true))) continue;
         if (to == null && (dirty >= 0 || old.summarizedUpTo >= chat.length)) continue;
         bank.legacy.push({ from, to, text, pinned: !!item.pinned });
         if (to != null && active.includes(item)) spans.push([from, to]);
@@ -158,18 +164,23 @@ export function repair(bank, chat) {
     return true;
 }
 
-export function edit(bank, pinned, story) {
+export function edit(bank, pinned, story, amendments = []) {
     const to = bank.hashes.length - 1;
     const events = bank.events.slice();
-    if (events.at(-1)?.edited && events.at(-1).to === to) events.pop();
+    if (events.at(-1)?.edited && events.at(-1).to === to) {
+        amendments = [...(events.pop().amendments || []), ...amendments];
+    }
     const changes = Object.fromEntries(sections.map(key => [key, story[key] || '']));
-    events.push({ from: to, to, changes, edited: true });
-    return { ...bank, events, pinned: pinned.trim() };
+    const entry = { from: to, to, changes, edited: true };
+    if (amendments.length) entry.amendments = amendments;
+    validateLayers(entry, bank.hashes);
+    events.push(entry);
+    return { ...bank, version: 7, events, pinned: pinned.trim() };
 }
 
 export function validateImport(data, chat) {
-    if (data?.version !== 6 || typeof data.pinned !== 'string' || !Array.isArray(data.hashes)
-        || !Array.isArray(data.events) || !Array.isArray(data.legacy)) throw new Error('Expected a Summaryception 6 backup.');
+    if (![6, 7].includes(data?.version) || typeof data.pinned !== 'string' || !Array.isArray(data.hashes)
+        || !Array.isArray(data.events) || !Array.isArray(data.legacy)) throw new Error(t`Select a Summaryception 6 or 7 backup.`);
     if (data.hashes.length > chat.length || data.hashes.some((h, i) => h !== null && h !== signature(chat[i]))) {
         throw new Error('The backup belongs to a different history. Import Markdown instead.');
     }
@@ -180,6 +191,7 @@ export function validateImport(data, chat) {
             || (e.text != null && e.from < 0) || !e.changes || typeof e.changes !== 'object' || Array.isArray(e.changes) || Object.entries(e.changes).some(([k, v]) => !sections.includes(k) || typeof v !== 'string')) {
             throw new Error('Invalid event or checkpoint.');
         }
+        validateLayers(e, data.hashes);
         last = e.to;
     }
     if (data.hashes.length && data.hashes.at(-1) === null) throw new Error('Invalid source cursor.');
@@ -192,5 +204,5 @@ export function validateImport(data, chat) {
         for (let i = entry.from; i <= entry.to; i++) covered.add(i);
     }
     if (data.hashes.some((hash, i) => hash && !covered.has(i))) throw new Error('Missing source events.');
-    return { version: 6, pinned: data.pinned, hashes: data.hashes, events: data.events, legacy: data.legacy };
+    return { version: 7, pinned: data.pinned, hashes: data.hashes, events: data.events, legacy: data.legacy };
 }

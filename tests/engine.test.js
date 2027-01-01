@@ -6,7 +6,7 @@ import { getBank, checkpoint, edit } from '../memory.js';
 import { settings } from '../settings.js';
 
 function start(options) {
-    const ctx = context(options);
+    const ctx = context({ ghosting: false, ...options });
     const engine = new Engine(() => ctx);
     engine.activate();
     return { ctx, engine };

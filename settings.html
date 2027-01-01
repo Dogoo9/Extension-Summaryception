@@ -31,6 +31,9 @@
                     <progress class="sc-bar" id="sc_live_bar" aria-label="Recent dialogue budget"></progress>
                     <small class="sc-hint" id="sc_recent"></small>
                     <div class="sc-between"><b>Saved events</b><span id="sc_count"></span></div>
+                    <div class="sc-between"><b data-i18n="Story arcs">Story arcs</b><span id="sc_arc_count"></span></div>
+                    <div class="sc-between"><b data-i18n="Current facts">Current facts</b><span id="sc_fact_count"></span></div>
+                    <div class="sc-between"><b data-i18n="Hidden messages">Hidden messages</b><span id="sc_hidden_count"></span></div>
                     <div class="sc-between"><b>Sources recalled</b><span id="sc_sources"></span></div>
                     <small class="sc-hint" id="sc_omissions"></small>
                     <details class="sc-inspect">
@@ -56,7 +59,16 @@
                     <label class="sc-field">Story and pins<input type="number" class="text_pole" min="128" max="32768" data-field="story"></label>
                     <label class="sc-field">Earlier evidence<input type="number" class="text_pole" min="0" max="32768" data-field="recall"></label>
                     <small class="sc-hint">All values in tokens. Targets scale down for smaller contexts. The latest two replies stay in the chat.</small>
-                    <label class="sc-check"><input type="checkbox" data-field="keepVisible"> Keep compacted turns in the prompt</label>
+                    <label class="sc-field"><span data-i18n="Shared with VectHare">Shared with VectHare</span><input type="number" class="text_pole" min="0" max="65536" data-field="shared"></label>
+                    <small class="sc-hint" data-i18n="Combined memory and retrieval limit. 0 = separate limits.">Combined memory and retrieval limit. 0 = separate limits.</small>
+                    <label><span data-i18n="Compacted messages">Compacted messages</span>
+                        <select class="text_pole" data-field="visibility">
+                            <option value="ghost" data-i18n="Hide in SillyTavern">Hide in SillyTavern</option>
+                            <option value="prompt" data-i18n="Remove from prompt only">Remove from prompt only</option>
+                            <option value="full" data-i18n="Keep in prompt">Keep in prompt</option>
+                        </select>
+                    </label>
+                    <small class="sc-hint" data-i18n="Hidden messages stay in the saved chat. Restore them before uninstalling.">Hidden messages stay in the saved chat. Restore them before uninstalling.</small>
                     <label class="sc-check"><input type="checkbox" data-field="perCard"> Separate memory by character card</label>
                 </details>
                 <details class="sc-group">
@@ -77,7 +89,7 @@
                         <small class="sc-hint">Saved in SillyTavern settings. Use a connection profile for managed credentials.</small>
                     </div>
                     <label class="sc-field">Max output tokens<input type="number" min="256" max="32768" class="text_pole" data-field="summarizerResponseLength"></label>
-                    <small class="sc-hint">Each passage needs one request. The model receives that passage, the current story and pinned notes.</small>
+                    <small class="sc-hint" data-i18n="The model receives each passage with the story, pins, arc and relevant facts.">The model receives each passage with the story, pins, arc and relevant facts.</small>
                 </details>
                 <details class="sc-group">
                     <summary>Optional semantic search</summary>
@@ -133,8 +145,15 @@
             <small class="sc-hint" id="sc_edit_status" role="status"></small>
             <button class="menu_button" id="sc_save" type="button">Save memory</button>
         </div>
-        <details id="sc_history">
-            <summary>Search history and original messages</summary>
+        <details class="sc-group" id="sc_records">
+            <summary data-i18n="Characters and canon">Characters and canon</summary>
+            <small class="sc-hint" data-i18n="Edit a value or clear it to remove the fact, then save memory.">Edit a value or clear it to remove the fact, then save memory.</small>
+            <label><span data-i18n="Subject">Subject</span><select id="sc_subject" class="text_pole"></select></label>
+            <div id="sc_facts"></div>
+        </details>
+        <details class="sc-group" id="sc_history">
+            <summary data-i18n="Story arcs and original messages">Story arcs and original messages</summary>
+            <label><span data-i18n="Story arc">Story arc</span><select id="sc_arc" class="text_pole"></select></label>
             <input type="search" id="sc_search" class="text_pole" placeholder="Search names, places or exact words" aria-label="Search saved events and dialogue">
             <div id="sc_results"></div>
         </details>

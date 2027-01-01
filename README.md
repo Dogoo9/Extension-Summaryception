@@ -1,47 +1,66 @@
-# Summaryception
+# Summaryception 7
 
-A compact story memory for SillyTavern. The extension keeps recent dialogue live, maintains an editable Markdown checkpoint and looks up original messages when earlier details come back into play. It uses no external service for text search.
+Summaryception keeps recent dialogue in the prompt, saves a scene checkpoint and searches earlier events and messages. Story arcs, character records and original messages share a timeline. Local search runs in the browser.
 
 ## Start here
 
-1. Reload SillyTavern, open a chat and expand **Extensions → Summaryception**.
-2. In **Settings**, check the compaction connection. Use the current SillyTavern connection, a saved profile or an OpenAI-compatible chat completions endpoint. The direct endpoint setting stores the key in SillyTavern settings. Connection profiles can keep credentials managed by the host.
-3. **Overview → Open memory** shows the pinned notes, editable story and event history. Put essential rules and facts in Pinned. Search a distinctive word and expand an event to read the original dialogue. Numbers are zero-based chat message IDs.
-4. Leave automatic compaction on or pause it and use **Tools → One passage**. For a long existing chat, **Catch up** repeats until the target is met or only two replies remain. Stop discards an unfinished request. The current SillyTavern generator can continue running in the background.
-5. **Inspect prompt** shows the current preview, the last registered generation block, the number of messages omitted from that prompt copy and whether the block was found in the assembled request. A custom prompt template can omit or transform extensions.
+1. Reload SillyTavern and open **Extensions → Summaryception**. This version uses the extension activation hooks available in SillyTavern 1.20.2.
+2. Check **Settings → Compaction model**. Choose the current connection, a saved profile or an OpenAI-compatible endpoint. Direct endpoint keys are saved in SillyTavern settings. Connection profiles can keep credentials managed by the host.
+3. Open **Tools → One passage** to try a compaction. **Catch up** repeats until recent dialogue fits its target or only the last two replies remain. Each passage costs a generation. Stop discards an unfinished result, though the provider may finish the request.
+4. Open **Overview → Open memory**. Review the story, correct character facts, and put must-keep rules in Pinned. Expand a source to check its original wording. Clearing a fact value removes it from current records on save. Edit the story too if it repeats the error.
+5. Use **Inspect prompt** for the preview and last generation. Check whether SillyTavern included the registered memory in the assembled request. Some templates omit or transform extension prompts.
 
-Pausing keeps recall active. Switching the extension off disables both memory injection and prompt trimming. **Keep compacted turns in the prompt** leaves every original in the prompt copy, subject to SillyTavern’s usual context limit.
+Pause stops automatic compaction and keeps recall active. In groups, all speakers share one memory for the chat and automatic compaction waits for the group to finish.
 
-## How it works
+## What goes into memory
 
-| Target at 65,536 context | Default | What counts |
-| --- | ---: | --- |
-| Recent dialogue | 12,000 tokens | Cached message token counts when available, otherwise an estimate including speaker overhead |
-| Story and pins | 2,000 tokens | Writer notes first, then current scene, cast, relationships, possessions, open threads and canon |
-| Earlier evidence | 2,000 tokens | Dated events and excerpts from original messages, including labels |
+Each successful compaction saves one event covering a range of zero-based message IDs. The model receives the numbered passage, pins, previous story, current arc and a limited selection of related records in one request.
 
-At these defaults the automatic trigger is approximately 14,000 recent tokens. Each new assistant reply can start one compaction of roughly 3,000 older tokens. The latest two assistant replies stay live. An indivisible exchange can exceed the batch target. New chats don't need a model call at startup. The targets scale down on smaller contexts. The memory block is capped at one eighth of the context and recent dialogue at 40%. The rest is available for the character card, lore, other extensions and generation. Other prompt components and the model’s own limit can still crowd out history.
+| Layer | What is saved | How it is used |
+| --- | --- | --- |
+| Dialogue | Original SillyTavern messages | Recent dialogue and relevant short quotations, including nearby answers |
+| Episodes | Event captions, source ranges and changed story sections | Searchable events and checkpoints for edits and branches |
+| Characters | State, beliefs, relationships, possessions and promises | Current values for the people and topics in the scene |
+| Arcs | Storyline title and linked episodes | Consecutive episodes with the same title form a chapter. A matching older chapter can recall its opening and latest event. |
+| Canon | World facts, the Canon section and writer pins | Persistent rules. Pins have first claim on space. |
 
-Each compaction sends the selected dialogue, pinned notes and current story to the configured model. A single reply supplies a short event and replacement text for changed sections. The model cannot edit pins. Incomplete replies, changed sources and interrupted jobs leave the passage pending. The extension stores section changes with their source range in the chat's metadata, under `summaryception6`. Edits, swipes and branches rewind affected and later checkpoints on the next source check. Pins survive. Manual story edits belong to their checkpoint.
+Every character or canon update cites a passage message. A new value for the same kind, subject and key supersedes the previous value. Beliefs stay separate from world facts. Ordinary recall skips superseded original messages when they support no other current fact. Questions about the past can retrieve them. A retcon or a swipe rewinds affected events and replays the remaining records. A different spelling of a key may create a second record.
 
-At generation time the extension searches the compacted dialogue and event text using terms in the latest player message and recent scene. It downweights frequent words, supplements questions with adjacent answers and labels the evidence in chronological order. A small, opt-in VectHare integration can add semantic matches from event summaries. Its provider receives eligible event text and the latest search query. Original passages, private record rows and the pins field are excluded from the index. A generated event can itself mention sensitive facts. Disable or remove that index in Settings. Local search works without VectHare.
+A malformed or truncated story leaves the original passage available. Invalid optional fact rows are omitted with a warning when there is a usable update. Review **Characters and canon** after changing models. A valid message number proves the source exists, but the model can still misinterpret it.
 
-The assembled block includes wrapper overhead. The host tokenizer is used at generation time when available, with a four-characters-per-token fallback. The drawer reports shortened stories, estimates and over-budget pins. Only a registered block containing story or evidence allows trimming the temporary prompt copy. System, hidden and tool messages are excluded from compaction. Attachments remain in the prompt copy. Summaryception never adds new hide flags. The original conversation stays in SillyTavern.
+## Budgets
 
-## Files, backups and upgrading
+| Setting | Fresh installation | Suggested trial at 32k with a large cast |
+| --- | ---: | ---: |
+| Recent dialogue | 12,000 | 4,000 |
+| Story and pins | 2,000 | 1,600 |
+| Earlier evidence | 2,000 | 1,200 |
+| Shared with VectHare | 3,800 | 3,800 |
 
-- **Save memory.md** downloads the current editable story and pins. **Open Markdown** opens a draft for review. Use the existing headings or import freeform notes into Pinned. The live copy is saved with this chat. No background file writer is needed.
-- **Back up JSON** includes pins, checkpoints, event history and source signatures for the current bank. **Restore JSON** checks sources against the open chat. Back up the chat separately for the actual original dialogue. **Clear this memory** clears only that bank.
-- Existing 5.x settings and memory stay in their original namespaces. Known ranges, archived summaries, current records, the notebook and the last valid state are read on first access. Unknown ranges do not suppress originals. Previously hidden messages tagged by Summaryception are released when the chat opens. Ordinary user-hidden messages stay hidden. The normal chat save persists these changes. Old direct connections other than OpenAI-compatible endpoints are paused for a new selection. Lower configured budgets can carry forward.
-- There are no recursive summary layers, extra fact-extraction passes, name-based retries or custom HTTP templates in 6. The standalone `summaryception-memory.mjs` exists for installations that already symlink the 5.x SQLite plugin. The 6.x browser code never calls it. Existing SQLite-only backups require the old extension for recovery.
-- To downgrade, restore the previous extension files and reload SillyTavern. 5.x reads the original metadata. New story changes do not flow back to it. Save Markdown first if needed.
+Targets are in tokens. The recent target scales down to 40% of the context and includes a small margin before automatic compaction. A long exchange can exceed the target. Summaryception scales its story and evidence allowances proportionally to fit one eighth of context and the shared limit. The shared limit itself scales down to one sixth of context. The tokenizer checks the assembled memory when available. Previews use a four-characters-per-token estimate.
 
-The slash commands are `/sc-status`, `/sc-preview` for the current story, `/sc-injected` for registered memory and `/sc-db` for the editor.
+VectHare 2.3.1-alpha uses the remaining allowance for cached and new lore, recalled dialogue and its semantic World Info. Duplicate evidence and superseded sources may be skipped. Set **Shared with VectHare** to 0 for separate limits. Character cards, native World Info, system prompts, formatting and the reply need additional space.
 
-## Limits and verification
+Optional **Enable and sync** sends event captions and the latest search query to VectHare's embedding provider. A caption can contain sensitive facts. Dialogue lookup and character records work without this index. **Remove index** removes its vector collection. VectHare has separate options for indexing chats and searching lore with the current story.
 
-Summarization is lossy. An event may omit a relationship or invent a detail. A model that sees a secret may still give it to the wrong character. Lexical matching favors distinctive words and whitespace-separated languages. It can miss paraphrases and pronoun-only questions. Keep indispensable facts pinned, check the original ranges and correct the story if needed. The chat file grows with event history. No technique here makes model context unlimited.
+## Visibility and recovery
 
-Run `npm ci` and `npm test` from the extension directory for the offline tests. See [the reproducible RP benchmark](bench/README.md) for model, timing, prompt costs, limitations and repeat instructions.
+**Settings → Compacted messages** has three modes.
+
+- **Hide in SillyTavern** marks covered messages as hidden from generation. The chat retains their text and may show a ghost icon. Summaryception tracks its own flags, leaves user-hidden messages alone and skips attachments and tool calls. A manual unhide keeps that message visible.
+- **Remove from prompt only** filters SillyTavern's temporary generation copy.
+- **Keep in prompt** leaves original messages available to the host alongside memory.
+
+Turning Summaryception off releases its flags in the open chat. If a measured prompt fails after the host already filtered the originals, generation stops and releases the flags for a retry. **Before uninstalling**, choose prompt-only mode and open and save each previously ghosted chat. The extension cannot release persisted flags in unopened chats while uninstalled. Applying a manual hide to an already ghosted message gives no distinct signal to SillyTavern.
+
+**Tools → Back up JSON** includes saved sources by reference, event history, arcs, records and pins. Keep the original chat separately. Restore verifies the message signatures and accepts v6 and v7 backups. **Save memory.md** exports the editable story and pins. The full log stays in JSON. **Clear this memory** clears the current bank and releases its messages.
+
+The v6 metadata key and optional vector index identity are retained. Earlier events stay readable and untitled events are grouped for browsing. New compactions create records and named arcs. Existing summaries are not automatically regenerated. Supported 5.x summaries, notebook and records can migrate on first access. The older SQLite helper is retained for installations that symlink it. The browser never invokes that helper. Back up before downgrading.
+
+Commands include `/sc-status`, `/sc-preview`, `/sc-injected` and `/sc-db`.
+
+## Verification
+
+Run `npm ci`, `npm test` and `node bench/long-roleplay.mjs` in this directory. The [benchmark notes](bench/README.md) explain what the synthetic checks cover. Retrieval can miss paraphrases, confuse ambiguous names or expose a secret to the wrong character. Check the saved source when accuracy matters.
 
 Based on Lodactio's Summaryception and the Dogoo9 fork. Licensed under AGPL-3.0.

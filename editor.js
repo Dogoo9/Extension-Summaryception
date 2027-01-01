@@ -1,3 +1,5 @@
+import { factId, layers } from './layers.js';
+import { t as tr } from './translate.js';
 import { blank, checkpoint, edit, passage, validateImport } from './memory.js';
 import { markdown, readStory, sections } from './story.js';
 import { episodeRows, estimate } from './recall.js';
@@ -40,11 +42,15 @@ export function bindEditor(engine, el, action) {
     const story = el('story');
     const status = el('edit_status');
     const results = el('results');
+    const arc = el('arc');
+    const subject = el('subject');
+    const edits = new Map();
     const check = () => {
         if (!engine.current(target)) {
             status.textContent = 'Memory changed. Copy any edits, then reopen this window.';
             el('save').disabled = true;
             results.replaceChildren();
+            el('facts').replaceChildren();
             return false;
         }
         return true;
@@ -52,13 +58,54 @@ export function bindEditor(engine, el, action) {
     const count = () => {
         status.textContent = 'About ' + estimate(pins.value + story.value).toLocaleString() + ' tokens';
     };
+    const showFacts = () => {
+        if (!check()) return;
+        const list = el('facts');
+        list.replaceChildren();
+        const facts = layers(target.bank).facts.filter(f => f.subject === subject.value);
+        if (!facts.length) list.textContent = tr`No character or canon facts saved.`;
+        for (const f of facts) {
+            const row = document.createElement('div');
+            row.className = 'sc-fact';
+            const label = document.createElement('label');
+            label.textContent = f.kind + ' · ' + f.key;
+            const input = document.createElement('input');
+            input.className = 'text_pole';
+            input.maxLength = 400;
+            const key = factId(f);
+            input.value = edits.get(key)?.value ?? f.value;
+            input.oninput = () => {
+                if (input.value.trim() === f.value) edits.delete(key);
+                else edits.set(key, { ...f, value: input.value.trim() });
+                count();
+            };
+            const source = document.createElement('details');
+            const caption = document.createElement('summary');
+            caption.textContent = tr`Source #${f.source}`;
+            const body = document.createElement('p');
+            source.ontoggle = () => {
+                if (source.open && check()) body.textContent = passage(target.ctx.chat, f.source, f.source);
+            };
+            source.append(caption, body);
+            label.append(input);
+            row.append(label, source);
+            list.append(row);
+        }
+    };
+    subject.onchange = showFacts;
     const search = () => {
         if (!check()) return;
         const q = el('search').value.trim().toLowerCase();
         results.replaceChildren();
+        const chapter = arc.value ? layers(target.bank).arcs[Number(arc.value)] : null;
+        const events = new Map(target.bank.events.filter(e => e.text).map(e => [e.to, e]));
         const rows = episodeRows(target.bank).sort((a, b) => (b.to ?? -1) - (a.to ?? -1));
-        const matches = rows.filter(r => !q || r.text.toLowerCase().includes(q) || (r.to != null &&
-            passage(target.ctx.chat, r.from, r.to).toLowerCase().includes(q)));
+        const matches = rows.filter(r => {
+            if (chapter && (r.to == null || r.to < chapter.from || r.to > chapter.to)) return false;
+            const e = events.get(r.to);
+            return !q || [r.text, e?.arc, ...Object.values(e?.changes || {})].some(x => x?.toLowerCase().includes(q))
+                || (r.to != null && passage(target.ctx.chat, r.from, r.to).toLowerCase().includes(q));
+        });
         let start = 0;
         const show = () => {
             const page = matches.slice(start, start + 30);
@@ -72,7 +119,10 @@ export function bindEditor(engine, el, action) {
                 details.append(body);
                 details.ontoggle = () => {
                     if (!check() || !details.open) return;
-                    body.textContent = r.to == null ? 'No source range was recorded.' : passage(target.ctx.chat, r.from, r.to);
+                    const event = events.get(r.to);
+                    const changes = event?.text === r.text ? markdown(event.changes) : '';
+                    const original = r.to == null ? 'No source range was recorded.' : passage(target.ctx.chat, r.from, r.to);
+                    body.textContent = [changes, original].filter(Boolean).join('\n\n');
                 };
                 results.append(details);
             }
@@ -95,6 +145,16 @@ export function bindEditor(engine, el, action) {
         story.value = draft?.story ?? markdown(checkpoint(t.bank));
         story.placeholder = sections.map(s => '## ' + s).join('\n\n');
         el('search').value = '';
+        edits.clear();
+        const { facts, arcs } = layers(t.bank);
+        const names = [...new Set(facts.map(f => f.subject))].sort((a, b) => a.localeCompare(b));
+        subject.replaceChildren(...names.map(name => new Option(name, name)));
+        subject.disabled = !names.length;
+        el('records').open = false;
+        showFacts();
+        arc.replaceChildren(new Option(tr`All arcs`, ''), ...arcs.map((a, i) =>
+            new Option('#' + a.from + '–' + a.to + ' · ' + (a.title || a.first.slice(0, 60)), String(i))));
+        arc.disabled = !arcs.length;
         el('history').open = false;
         el('save').disabled = false;
         results.replaceChildren();
@@ -103,6 +163,7 @@ export function bindEditor(engine, el, action) {
         dialog.showModal();
         dialog.scrollTop = 0;
     };
+    arc.onchange = search;
     el('search').oninput = search;
     el('history').ontoggle = () => { if (el('history').open) search(); };
     pins.oninput = story.oninput = count;
@@ -111,7 +172,7 @@ export function bindEditor(engine, el, action) {
         if (!check()) return;
         try {
             if (engine.job) throw new Error('Stop compaction before saving edits.');
-            const next = edit(target.bank, pins.value, readStory(story.value));
+            const next = edit(target.bank, pins.value, readStory(story.value), [...edits.values()]);
             el('save').disabled = true;
             await engine.save(target, next);
             dialog.close();
@@ -122,7 +183,7 @@ export function bindEditor(engine, el, action) {
     };
     action('view_database', t => open(t));
     action('export_md', t => download('memory.md', exportMarkdown(t.bank), 'text/markdown'));
-    action('backup', t => download('summaryception-6.json', JSON.stringify(t.bank, null, 2), 'application/json'));
+    action('backup', t => download('summaryception-' + t.bank.version + '.json', JSON.stringify(t.bank, null, 2), 'application/json'));
     for (const [id, field] of [['import_md', 'md'], ['restore', 'json']]) {
         action(id, t => {
             const input = el(field);

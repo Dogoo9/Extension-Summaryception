@@ -1,7 +1,7 @@
 // Independent settings leave a 5.x installation readable on downgrade.
 export const namespace = 'summaryception6';
 export const defaults = Object.freeze({
-    enabled: true, paused: false, perCard: true, recent: 12000, story: 2000, recall: 2000,
+    enabled: true, paused: false, perCard: true, ghosting: true, shared: 3800, recent: 12000, story: 2000, recall: 2000,
     connectionSource: 'default', connectionProfileId: '', openaiUrl: '', openaiModel: '', openaiKey: '',
     summarizerResponseLength: 1536, summarizerTimeoutMs: 180000, summarizerTemperature: 0.2,
     injectionPosition: 'in_prompt', injectionDepth: 2, injectionRole: 'system', injectionScan: false,
@@ -35,14 +35,18 @@ export function settings(ctx) {
         if (old.disableGhosting) next.keepVisible = true;
         all[namespace] = next;
     }
-    return all[namespace];
+    const config = all[namespace];
+    config.ghosting ??= defaults.ghosting;
+    config.shared ??= defaults.shared;
+    return config;
 }
 
 export function limits(config, maxContext) {
     const window = Math.max(1, Number(maxContext) || 4096);
     const recent = clamp(config.recent, 1, Math.floor(window * 0.4));
-    const total = Math.min(config.story + config.recall, Math.floor(window / 8));
+    const shared = clamp(config.shared, 0, Math.floor(window / 6));
+    const total = Math.min(config.story + config.recall, Math.floor(window / 8), shared || Infinity);
     const story = Math.min(total, Math.ceil(total * config.story / (config.story + config.recall || 1)));
     const batch = Math.min(3000, Math.max(256, Math.floor(window / 6)));
-    return { recent, story, recall: total - story, total, batch, trigger: recent + Math.min(batch, Math.ceil(recent / 6)) };
+    return { recent, shared, story, recall: total - story, total, batch, trigger: recent + Math.min(batch, Math.ceil(recent / 6)) };
 }

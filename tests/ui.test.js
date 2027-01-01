@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { context, core } from './context.js';
+import { context, core, reply } from './context.js';
+import { layers } from '../layers.js';
 import { getBank } from '../memory.js';
 import { settings } from '../settings.js';
 
@@ -15,7 +16,7 @@ test('load real browser entry, drive tabs, compaction, editor, history and stale
     globalThis.SillyTavern = { getContext: () => ctx };
     t.after(() => {
         dom.window.close();
-        for (const k of ['SillyTavern', 'Option', 'document', 'summaryception_recall']) delete globalThis[k];
+        for (const k of ['SillyTavern', 'Option', 'document', 'summaryception_recall', 'SummaryceptionMemory']) delete globalThis[k];
     });
     window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     window.HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -27,7 +28,10 @@ test('load real browser entry, drive tabs, compaction, editor, history and stale
     const commands = new Map();
     ctx.SlashCommandParser = { addCommandObject: c => commands.set(c.name, c.callback) };
     ctx.SlashCommand = { fromProps: p => p };
-    await import('../index.js');
+    const extension = await import('../index.js');
+    await extension.onActivate();
+    await extension.onActivate();
+    assert.equal(document.querySelectorAll('#sc_enabled').length, 1);
     ctx.eventSource.emit('APP_READY');
     const el = id => document.getElementById('sc_' + id);
     assert.equal(el('status_title').textContent, 'Active');
@@ -53,17 +57,53 @@ test('load real browser entry, drive tabs, compaction, editor, history and stale
     assert.equal(el('status_title').textContent, 'Paused');
     ctx.eventSource.emit('MESSAGE_RECEIVED', 7, 'normal');
     assert.equal(ctx.calls.length, 0);
+    ctx.generateRaw = async body => {
+        ctx.calls.push(body);
+        return reply.replace('## End', [
+            '## Arc', 'Voyage', '## Facts', '[1] | possession | Mara | brass key | In the blue teapot',
+            '[1] | state | Ivo | life | Alive', '## End',
+        ].join('\n'));
+    };
     el('tab_tools').click();
     await el('once').onclick();
     assert.equal(ctx.calls.length, 1);
     await globalThis.summaryception_recall(core(ctx.chat), 64000);
     assert.match(commands.get('sc-injected')(), /North Quay/);
+    assert.ok(ctx.chat[1].is_system);
+    const visibility = document.querySelector('[data-field=visibility]');
+    visibility.value = 'prompt';
+    visibility.onchange();
+    assert.ok(!ctx.chat[1].is_system && !settings(ctx).keepVisible);
+    visibility.value = 'full';
+    visibility.onchange();
+    assert.equal(settings(ctx).keepVisible, true);
+    visibility.value = 'ghost';
+    visibility.onchange();
+    assert.ok(ctx.chat[1].is_system);
     assert.match(commands.get('sc-status')(), /4 messages/);
     ctx.eventSource.emit('GENERATE_AFTER_DATA', { prompt: commands.get('sc-injected')() }, false);
     assert.match(el('injection_inspector').textContent, /Found/);
     commands.get('sc-db')();
     const dialog = document.querySelector('dialog');
     assert.ok(dialog.open);
+    assert.equal(el('fact_count').textContent, '2');
+    assert.equal(el('hidden_count').textContent, '4');
+    assert.match(el('arc').options[1].textContent, /Voyage/);
+    el('arc').value = '0';
+    el('arc').onchange();
+    el('subject').value = 'Mara';
+    el('subject').onchange();
+    const value = el('facts').querySelector('input');
+    assert.equal(value.value, 'In the blue teapot');
+    const sourceDetails = el('facts').querySelector('details');
+    sourceDetails.open = true;
+    sourceDetails.ontoggle();
+    assert.match(sourceDetails.textContent, /I hid the brass key/);
+    value.value = 'In the teapot under a cloth';
+    value.oninput();
+    el('subject').value = 'Ivo';
+    el('subject').onchange();
+    assert.equal(el('facts').querySelector('input').value, 'Alive');
     el('search').value = 'teapot';
     el('search').oninput();
     assert.equal(el('results').querySelectorAll('details').length, 1);
@@ -79,6 +119,7 @@ test('load real browser entry, drive tabs, compaction, editor, history and stale
     await el('save').onclick();
     assert.equal(getBank(ctx).pinned, 'Known only to Mara');
     assert.equal(dialog.open, false);
+    assert.equal(layers(getBank(ctx)).facts.find(f => f.subject === 'Mara').value, 'In the teapot under a cloth');
     assert.equal(el('checkpoint').querySelector('img'), null);
     assert.match(commands.get('sc-preview')(), /<img/);
     el('view_database').click();
@@ -89,4 +130,6 @@ test('load real browser entry, drive tabs, compaction, editor, history and stale
     assert.equal(el('last').value, 'No memory sent yet.');
     el('close').click();
     assert.equal(ctx.extensionPrompts.summaryception.value, '');
+    await extension.onDisable();
+    assert.equal(globalThis.SummaryceptionMemory, undefined);
 });

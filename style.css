@@ -231,3 +231,11 @@ dialog.sc-settings::backdrop { background-color: #090b10a8; }
 .sc-settings #sc_results details { padding: .7em; margin: .5em 0; border-radius: .55em; background: var(--sc-line); }
 .sc-settings #sc_results p { white-space: pre-wrap; font-size: .9em; }
 .sc-settings #sc_edit_status { flex: 1 1 12em; }
+.sc-settings #sc_editor :is(select, input).text_pole { width: 100%; min-width: 0; }
+.sc-settings .sc-fact { padding: .65em .8em; margin-block: .5em; background: var(--sc-line); border-radius: .55em; overflow-wrap: anywhere; }
+.sc-settings .sc-fact label { margin: 0; font-weight: 600; }
+.sc-settings .sc-fact input { margin-block: .45em; font-weight: 400; }
+.sc-settings .sc-fact summary { color: var(--sc-accent); font-size: .9em; }
+.sc-settings .sc-fact p { white-space: pre-wrap; }
+.sc-settings #sc_records { margin-top: .8em; }
+.sc-settings #sc_history { margin-top: 0; padding-top: 0; }

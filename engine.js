@@ -1,27 +1,19 @@
 import { bankKey, checkpoint, eligible, getBank, passage, repair, signature } from './memory.js';
 import { limits, namespace, settings } from './settings.js';
 import { instructions, parseUpdate } from './story.js';
-import { assemble, estimate, measure, plan, queryFor } from './recall.js';
+import { asksAboutPast, assemble, estimate, measure, plan, queryFor } from './recall.js';
 import { cancellable, request } from './connection.js';
 import { Vectors } from './vectors.js';
-
-function releaseOldFlags(chat) {
-    for (let i = 0; i < chat.length; i++) {
-        const m = chat[i];
-        if (m?.extra?.sc_ghosted !== true) continue;
-        if (m.is_system && !m.is_hidden) {
-            m.is_system = false;
-            globalThis.document?.querySelector('#chat .mes[mesid="' + i + '"]')?.setAttribute('is_system', 'false');
-        }
-        delete m.extra.sc_ghosted;
-    }
-}
+import { continuity, layers, validateLayers } from './layers.js';
+import { canGhost, syncGhosts } from './visibility.js';
+import { t as tr } from './translate.js';
 
 function register(ctx, text) {
     const c = settings(ctx);
     const position = { in_prompt: 0, in_chat: 1, before_prompt: 2 }[c.injectionPosition] ?? 0;
     const role = { system: 0, user: 1, assistant: 2 }[c.injectionRole] ?? 0;
     ctx.setExtensionPrompt('summaryception', text, position, c.injectionDepth, c.injectionScan, role);
+    return ctx.extensionPrompts?.summaryception?.value === text;
 }
 
 // ST labels shallow copies with their index AFTER filtering system messages
@@ -31,12 +23,17 @@ export function removeCovered(core, chat, bank) {
     const sources = chat.map((m, i) => ({ m, i })).filter(({ m }) => !m.is_system
         || (Array.isArray(m.extra?.tool_invocations) && core.some(c => c.extra === m.extra)));
     let removed = 0;
+    let tail = chat.length;
+    let replies = 0;
+    while (tail && replies < 2) {
+        const message = chat[--tail];
+        if (eligible(message) && !message.is_user) replies++;
+    }
     for (let i = core.length - 1; i >= 0; i--) {
         const copy = core[i];
         const source = sources[copy.index];
-        if (!source || !bank.hashes[source.i] || !eligible(source.m)) continue;
+        if (!source || source.i >= tail || !bank.hashes[source.i] || !canGhost(source.m)) continue;
         const m = source.m;
-        if (m.extra?.file || m.extra?.media?.length || m.extra?.image || m.extra?.files?.length) continue;
         if (copy.name !== m.name || copy.is_user !== m.is_user || copy.send_date !== m.send_date) continue;
         if (copy.mes !== m.mes && (!m.extra || copy.extra !== m.extra)) continue;
         core.splice(i, 1);
@@ -50,6 +47,8 @@ export class Engine {
         this.context = context;
         this.refresh = refresh;
         this.epoch = 0;
+        this.ghosted = 0;
+        this.budgets = new WeakMap();
         this.sequence = 0;
         this.vectors = new Vectors(refresh);
     }
@@ -75,28 +74,94 @@ export class Engine {
     }
 
     activate() {
+        this.stopped = false;
+        this.group = null;
         this.stop();
         this.epoch++;
         this.vectors.stop();
         this.info = '';
         this.failure = '';
         this.last = null;
-        releaseOldFlags(this.context().chat || []);
+        this.recovering = false;
         this.preview();
     }
 
     preview() {
+        if (this.stopped) return;
         this.sequence++;
         const t = this.target();
         this.vectors.sync(t);
         this.report = t?.config.enabled ? assemble(t.bank, t.ctx.chat, limits(t.config, t.ctx.maxContext)) : null;
-        register(this.context(), this.report?.text || '');
+        const ctx = this.context();
+        const registered = register(ctx, this.report?.text || '');
+        const hide = registered && this.report?.covered && t?.config.ghosting && !t.config.keepVisible && !this.recovering;
+        this.visibilityBank = t?.bank;
+        this.visibilityEpoch = t?.epoch;
+        this.ghosted = syncGhosts(ctx, hide ? t.bank : null);
         this.refresh();
     }
 
-    async intercept(core, size, type) {
+    beforeGeneration() {
+        // Catch /hide, /unhide, branch cuts and changed cards before ST skips
+        // hidden messages. Leave the prompt untouched during token-count dry runs.
+        const t = this.target();
+        if (!t || this.visibilityBank !== t.bank || this.visibilityEpoch !== t.epoch) {
+            this.preview();
+        } else {
+            this.ghosted = syncGhosts(t.ctx, this.ghosted ? t.bank : null);
+        }
+    }
+
+    async shutdown() {
+        this.stopped = true;
+        this.group = null;
+        this.stop();
+        this.epoch++;
+        this.sequence++;
+        this.vectors.stop();
+        this.budgets = new WeakMap();
+        const ctx = this.context();
+        register(ctx, '');
+        const owned = ctx.chat?.some(m => m?.extra?.sc_ghosted === true);
+        this.ghosted = syncGhosts(ctx, null);
+        if (owned && ctx.getCurrentChatId()) await ctx.saveMetadata();
+    }
+
+    promptBudget(core) {
+        const grant = this.budgets.get(core);
+        if (!grant || !this.current(grant.target) || !grant.target.config.enabled) return null;
+        return grant.budget;
+    }
+
+    // The host filters is_system before calling any interceptor. If final
+    // tokenization rejects a preview, retry with the originals through the
+    // host pipeline (including regexes and attachments).
+    recover(abort) {
+        this.ghosted = syncGhosts(this.context(), null);
+        this.recovering = true;
+        this.failure = tr`Memory unavailable. Original messages restored. Retry generation.`;
+        abort?.(true);
+        globalThis.toastr?.warning(this.failure, 'Summaryception');
+        this.refresh();
+    }
+
+    async intercept(core, size, type, abort) {
         const t = this.target();
         const seq = ++this.sequence;
+        this.budgets.delete(core);
+        const filtered = this.ghosted;
+        let safe = false;
+        try {
+            safe = await this.prepare(t, core, size, type, seq);
+        } finally {
+            if (filtered && !safe) {
+                if (this.current(t)) this.recover(abort);
+                else abort?.(true);
+            }
+        }
+    }
+
+    async prepare(t, core, size, type, seq) {
         this.last = null;
         if (!t?.config.enabled) {
             register(this.context(), '');
@@ -116,12 +181,20 @@ export class Engine {
             this.preview();
             return;
         }
-        register(ctx, report.text);
+        const registered = register(ctx, report.text);
         this.report = report;
-        const registered = ctx.extensionPrompts?.summaryception?.value === report.text;
-        const removed = registered && report.text && report.covered && !config.keepVisible ? removeCovered(core, chat, bank) : 0;
-        this.last = { text: report.text, removed, seen: null };
+        const covered = Boolean(registered && report.text && report.covered && !config.keepVisible);
+        const removed = covered ? this.ghosted || removeCovered(core, chat, bank) : 0;
+        this.last = { text: report.text, removed, covered, seen: null };
+        if (registered && report.text && budget.shared && Array.isArray(core)) {
+            this.budgets.set(core, { target: t, budget: {
+                maxTokens: budget.shared, usedTokens: report.tokens, text: report.text,
+                inactiveSources: asksAboutPast(query) ? [] : [...layers(bank).inactive],
+            } });
+        }
+        if (covered) this.recovering = false;
         this.refresh();
+        return covered;
     }
 
     inspect(data, dryRun) {
@@ -138,10 +211,25 @@ export class Engine {
         this.job?.abort();
     }
 
+    groupStarted() {
+        clearTimeout(this.timer);
+        this.group = { received: false };
+    }
+
+    groupFinished() {
+        const group = this.group;
+        this.group = null;
+        if (group?.received) this.received('normal');
+    }
+
     received(type) {
         this.preview();
         clearTimeout(this.timer);
         if (type === 'first_message') return;
+        if (this.group) {
+            this.group.received = true;
+            return;
+        }
         const t = this.target();
         if (t?.config.enabled && !t.config.paused) {
             this.timer = setTimeout(() => {
@@ -157,7 +245,13 @@ export class Engine {
         this.saving = true;
         banks[target.key] = next;
         try {
-            await target.ctx.saveMetadata();
+            // Persist the flags and the checkpoint in the same host save.
+            const { ctx, config } = target;
+            const report = config.enabled && config.ghosting && !config.keepVisible && !this.recovering
+                ? assemble(next, ctx.chat, limits(config, ctx.maxContext)) : null;
+            const hide = report?.covered && register(ctx, report.text);
+            this.ghosted = syncGhosts(ctx, hide ? next : null);
+            await ctx.saveMetadata();
         } catch (error) {
             if (banks[target.key] === next) banks[target.key] = target.bank;
             throw error;
@@ -168,9 +262,10 @@ export class Engine {
     }
 
     async compact(mode = 'once') {
-        if (this.job || this.saving) return;
+        if (this.stopped || this.job || this.saving) return;
         const job = this.job = new AbortController();
         let count = 0;
+        let omitted = 0;
         this.info = '';
         this.failure = '';
         try {
@@ -187,7 +282,8 @@ export class Engine {
                 const { from, to } = step;
                 const hashes = ctx.chat.slice(0, to + 1).map(signature);
                 const words = Math.max(60, Math.min(Math.floor(budget.story * 0.6), Math.floor(config.summarizerResponseLength * 0.43)));
-                const input = instructions(checkpoint(bank), bank.pinned, passage(ctx.chat, from, to), words);
+                const dialogue = passage(ctx.chat, from, to);
+                const input = instructions(checkpoint(bank), bank.pinned, dialogue, words, continuity(bank, dialogue));
                 if (estimate(input.prompt + input.system) + config.summarizerResponseLength > (ctx.maxContext || 4096)) {
                     throw new Error('Passage plus memory exceeds the context. Shorten your notes or increase the context.');
                 }
@@ -198,16 +294,27 @@ export class Engine {
                 if (hashes.some((h, i) => !ctx.chat[i] || h !== signature(ctx.chat[i]))) {
                     throw new Error('Passage changed during compaction. Discarded the result.');
                 }
-                const { event, changes } = parseUpdate(raw);
+                const { event, changes, arc, facts = [], omitted: invalid = 0 } = parseUpdate(raw);
+                const row = { from, to, text: event, changes };
+                if (arc) row.arc = arc;
+                const usable = facts.filter(f => f.source >= from && f.source <= to && eligible(ctx.chat[f.source]));
+                if (usable.length) row.facts = usable;
+                const skipped = invalid + facts.length - usable.length;
+                if (skipped && !usable.length && !Object.keys(changes).length) {
+                    throw new Error(tr`No valid memory changes. Check the compaction model.`);
+                }
+                omitted += skipped;
+                validateLayers(row, hashes);
                 const next = {
-                    ...bank, hashes: [...bank.hashes, ...hashes.slice(from)],
-                    events: [...bank.events, { from, to, text: event, changes }],
+                    ...bank, version: 7, hashes: [...bank.hashes, ...hashes.slice(from)],
+                    events: [...bank.events, row],
                 };
                 await this.save(target, next);
                 if (!this.current({ ...target, bank: next }) || job.signal.aborted) break;
                 count++;
                 this.info = 'Compacted ' + count + (count === 1 ? ' passage' : ' passages') + ' through #' + to + '.';
             } while (mode === 'catchup');
+            if (omitted) this.info = tr`Skipped ${omitted} invalid facts. Review the saved events.`;
         } catch (error) {
             if (!job.signal.aborted) this.failure = error.message || String(error);
         } finally {
