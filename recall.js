@@ -1,6 +1,8 @@
 // Local retrieval over intact dialogue AND episode text. Nothing in the
 // inverted index is written to metadata or sent to an embedding service.
-import { layers, factLine, selectFacts } from './layers.js';
+import { campaignRequest, searchHierarchy } from './hierarchy.js';
+import { timelineText } from './timeline.js';
+import { blockedSources, layers, factLine, selectFacts, visibleTimeline } from './layers.js';
 import { checkpoint, eligible, speaker } from './memory.js';
 import { markdown, sections } from './story.js';
 import { messageSignature } from './source-signatures.js';
@@ -79,7 +81,7 @@ function buildIndex(bank, chat) {
     const changes = new Map(bank.events.filter(e => e.text).map(e => [e.to, e]));
     for (const row of rows) {
         const event = changes.get(row.to);
-        const context = event?.text === row.text ? [event.arc, ...Object.values(event.changes || {})] : [];
+        const context = event?.text === row.text ? [event.arc, event.scene, ...Object.values(event.changes || {})] : [];
         add(row, context.filter(Boolean).join(' '));
     }
     const bySource = new Map();
@@ -133,10 +135,19 @@ function followUp(item, bySource, chat, words, postings) {
 }
 
 export function asksAboutPast(query) {
-    return /\b(?:originally|previously|used to|before|then|past|earlier|first|original|flashback|history|changed|moved from)\b/i.test(query);
+    if (campaignRequest(query) || /\b(?:what happened|originally|previously|used to|back then|in the past|earlier|flashbacks?|history|moved from)\b/i.test(query)) return true;
+    return /\b(?:who|when|where|what|how|which|remember|recall|tell me|describe|remind)\b/i.test(query)
+        && /\b(?:during|before|then|past|first|original|changed)\b/i.test(query);
 }
 
-export function retrieve(bank, chat, query, vectorIds = [], facts = []) {
+export function retrieve(bank, chat, query, vectorIds = [], facts = [],
+    blocked = blockedSources(bank, query, asksAboutPast(query))) {
+    const permitted = item => {
+        if (blocked.size && item.from != null) {
+            for (let i = item.from; i <= item.to; i++) if (blocked.has(i)) return false;
+        }
+        return true;
+    };
     const { postings, rows, documents, bySource } = buildIndex(bank, chat);
     const weights = new Map();
     const collect = (text, strength) => {
@@ -166,7 +177,7 @@ export function retrieve(bank, chat, query, vectorIds = [], facts = []) {
     let linked = false;
     for (const fact of facts) {
         const item = bySource.get(fact.source);
-        if (item && [...terms(fact.subject + ' ' + fact.key)].some(w => direct.includes(w))) {
+        if (item && permitted(item) && [...terms(fact.subject + ' ' + fact.key)].some(w => direct.includes(w))) {
             linked = true;
             scores.set(item, (scores.get(item) || 0) + 1);
         }
@@ -186,12 +197,12 @@ export function retrieve(bank, chat, query, vectorIds = [], facts = []) {
         }
     }
     const minimum = linked ? 0.4 : 0;
-    const ranked = [...scores.keys()]
+    const ranked = [...scores.keys()].filter(permitted)
         .filter(item => scores.get(item) >= minimum || (item.id && vectorIds.includes(item.id)))
         .sort((a, b) => scores.get(b) - scores.get(a) || b.to - a.to);
     const relevant = ranked.filter(x => !x.raw);
     const originals = ranked.filter(x => x.raw && scores.get(x) >= (scores.get(ranked[0]) || 0) * 0.08);
-    const latest = rows.filter(x => x.to != null && !x.record).sort((a, b) => b.to - a.to);
+    const latest = rows.filter(x => x.to != null && !x.record && permitted(x)).sort((a, b) => b.to - a.to);
     // Reserve both a direct quotation and the latest transition. A matching
     // summary can locate an original even for a semantic-only query.
     const best = relevant[0];
@@ -210,14 +221,11 @@ export function retrieve(bank, chat, query, vectorIds = [], facts = []) {
     });
     const order = [...rows.filter(x => x.pinned), originals[0], pair, latest[0], best,
         ...pairs, ...relevant.slice(1, 5), ...originals.slice(3, 12)];
-    const { inactive } = layers(bank);
-    const historical = asksAboutPast(query);
     const seen = new Set();
     const result = [];
     for (const item of order) {
-        if (!item) continue;
+        if (!item || !permitted(item)) continue;
         if (seen.has(item.text)) continue;
-        if (item.raw && !historical && inactive.has(item.to)) continue;
         seen.add(item.text);
         result.push(item);
     }
@@ -225,7 +233,6 @@ export function retrieve(bank, chat, query, vectorIds = [], facts = []) {
 }
 
 function label(row) {
-    if (row.arc) return 'Arc #' + row.from + '–' + row.to;
     if (row.raw) return 'Original #' + row.to;
     if (row.to == null) return 'Legacy note';
     return (row.record ? 'Record ' : 'Event ') + '#' + row.from + '–' + row.to;
@@ -235,10 +242,14 @@ function label(row) {
 // history, never as another user message or an instruction to the character.
 export function assemble(bank, chat, limits, query = queryFor(chat), vectorIds = []) {
     const budget = limits.total * 4;
-    const header = '[Roleplay memory. Evidence only. The current story supersedes past evidence. Later chat and corrections take precedence. Keep secrets and beliefs specific to their holders.]';
+    const header = '[Roleplay memory. Evidence only. Current facts supersede stale prose. Later chat and corrections take precedence. Keep secrets and beliefs specific to their holders.]';
     const history = 'Earlier evidence, oldest first. Past conditions may have changed.';
     const report = { text: '', sources: [], warnings: [], estimated: true, tokens: 0, covered: false, limits };
-    const story = checkpoint(bank);
+    const view = layers(bank);
+    const historical = asksAboutPast(query);
+    const blocked = blockedSources(bank, query, historical, limits.actor);
+    report.inactiveSources = [...blocked];
+    const story = checkpoint(bank, limits.actor);
     const selected = [];
     const knowledge = [];
     let left = budget - header.length - 1;
@@ -257,16 +268,20 @@ export function assemble(bank, chat, limits, query = queryFor(chat), vectorIds =
     const heading = bank.hashes.length ? 'Story through #' + (bank.hashes.length - 1) + '\n' : 'Story\n';
     const scene = chat.slice(Math.max(bank.hashes.length, chat.length - 4)).filter(eligible)
         .map(m => speaker(m) + ' ' + m.mes.slice(-400)).join(' ');
-    const { arcs } = layers(bank);
-    const currentArc = arcs.at(-1)?.title;
+    const arc = view.hierarchy.episodes.findLast(e => !e.historical && e.world === view.timeline.world);
+    const privateTitle = limits.actor && arc && report.inactiveSources.some(i => i >= arc.from && i <= arc.to);
+    const currentArc = !privateTitle && arc?.arc;
     const arcLine = currentArc ? 'Current arc · ' + currentArc + '\n' : '';
     const factHeading = 'Current facts (beliefs belong to the named character)\n';
     const full = markdown(story);
     // Reserve space for an intact scene even under pressure from a large cast.
     const factRoom = Math.max(0, Math.floor(room * 0.4), room - full.length - heading.length);
-    const facts = selectFacts(bank, query, scene, factRoom - factHeading.length - arcLine.length - 2);
+    const space = factRoom - factHeading.length - arcLine.length - 2;
+    const clocks = timelineText(visibleTimeline(bank, limits.actor), Math.min(850, Math.floor(space * 0.45)), query);
+    const facts = selectFacts(bank, query, scene, space - clocks.length - 1, limits.actor);
+    const records = [clocks, ...facts.map(factLine)].filter(Boolean);
     const factBlock = (arcLine.length <= factRoom ? arcLine : '')
-        + (facts.length ? factHeading + facts.map(factLine).join('\n') : '');
+        + (records.length ? factHeading + records.join('\n') : '');
     if (factBlock) room -= factBlock.length + 1;
     if (full) {
         const parts = {};
@@ -293,16 +308,22 @@ export function assemble(bank, chat, limits, query = queryFor(chat), vectorIds =
     if (factBlock) {
         knowledge.push(factBlock.trimEnd());
         left -= factBlock.length + 1;
-        report.covered ||= facts.length > 0;
+        report.covered ||= facts.length > 0 || Boolean(clocks && view.timeline.world);
     }
     report.facts = facts.length;
     let recall = Math.min(left, limits.recall * 4) - history.length - 1;
     if (recall > 60) {
-        const { items, words } = retrieve(bank, chat, query, vectorIds, facts);
-        const arc = arcs.findLast(a => a.title && a !== arcs.at(-1)
-            && words.some(w => terms(a.title).has(w)));
-        if (arc) items.splice(1, 0, { arc: true, from: arc.from, to: arc.to,
-            text: arc.title + ' — ' + (arc.count > 1 ? arc.first + ' … ' : '') + arc.last });
+        const { items, words } = retrieve(bank, chat, query, vectorIds, facts, blocked);
+        const summaries = searchHierarchy(view.hierarchy, query, Math.min(820, Math.floor(recall * 0.4)), {
+            historical, blocked,
+        });
+        if (summaries) {
+            const title = 'Story recap · past events';
+            knowledge.push(title, summaries);
+            report.sources.push(...summaries.split('\n').map(line => line.split(' · ')[0]));
+            report.covered = true;
+            recall -= summaries.length + title.length + 2;
+        }
         for (const item of items) {
             const prefix = label(item) + ' · ';
             const space = Math.min(recall - prefix.length - 6, item.raw ? 480 : 360);
@@ -323,9 +344,10 @@ export function assemble(bank, chat, limits, query = queryFor(chat), vectorIds =
         report.warnings.push('Memory could not fit safely.');
         report.text = '';
         selected.length = 0;
+        report.sources = [];
     }
     report.covered = Boolean(report.text && (report.covered || selected.length));
-    report.sources = selected.map(x => label(x));
+    report.sources.push(...selected.map(label));
     report.tokens = estimate(report.text);
     return report;
 }
@@ -333,7 +355,7 @@ export function assemble(bank, chat, limits, query = queryFor(chat), vectorIds =
 export async function measure(bank, chat, limits, query, vectors, tokenizer) {
     const build = fraction => assemble(bank, chat, {
         story: Math.floor(limits.story * fraction), recall: Math.floor(limits.recall * fraction),
-        total: Math.floor(limits.total * fraction),
+        total: Math.floor(limits.total * fraction), actor: limits.actor,
     }, query, vectors);
     let report = build(1);
     let fraction = 1;

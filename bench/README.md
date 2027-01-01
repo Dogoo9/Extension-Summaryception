@@ -1,12 +1,14 @@
 # Local roleplay benchmark
 
-## Version 7 retrieval checks
+## Version 8 retrieval checks
 
 Run `node bench/long-roleplay.mjs` from the extension directory. Each line describes 45 questions against a synthetic voyage at 1,000, 2,500 or 5,000 messages. Twenty crew members each hide and later move a distinct signet. The later answers use pronouns. Forty questions ask for the new location with and without an owner name. Five others cover a returning character, a belief and the underlying truth, a correction, a fulfilled promise and a flashback.
 
 The script uses a 32,768-token context, 1,500 story tokens and evidence targets of 600, 1,200 and 2,600. It runs both with authored event captions alone and with authored character facts and arc titles. A hit requires the specified text in the assembled prompt. A mixed result contains both the expected detail and earlier evidence. A stale-only result contains only the obsolete detail. A flashback can legitimately produce both.
 
-In local checks the structured run included all 45 targets at each length and budget. One mixed result reflected the old injury and the later recovery. Without records, 42 questions contained both old and new evidence. `tests/layers.test.js` also feeds 100 scripted compaction responses through the engine and checks visibility, restore and retrieval. The larger fixtures are intentionally repetitive. These results describe prompt inclusion, not a model's answers or extraction accuracy over a live campaign.
+In local checks the structured run included all 45 targets at each length and budget. One mixed result reflected the old injury and the later recovery. Without records, 42 questions contained both old and new evidence. `tests/layers.test.js` also feeds 100 scripted compaction responses through the engine and checks visibility, restore and retrieval. The larger fixtures are intentionally repetitive. These results measure inclusion in the assembled prompt. A model can still misread the evidence or omit a fact during compaction.
+
+The offline suite also covers a 1,200-message branch with 23 travellers, separate versions of a character, a cross-world semantic match and a 600-token estimated memory limit in `tests/ensemble.test.js`. The scripted round trip in `tests/world-memory.test.js` goes through the compaction engine, then checks reload, edits, clock replay and a return to the previous world. Tests use synthetic chats and scripted answers.
 
 For model testing, `node bench/prompts.mjs /tmp/sc-prompts` emits the current compaction and recall prompts. Use the target model's own chat template and check exact message references as well as story quality. A preliminary Gemma 3 4B CPU experiment with an earlier version of the v7 prompt produced malformed sections and unreliable citations. The final prompt still needs a live model evaluation.
 
@@ -38,7 +40,7 @@ The second exercise isolates retrieval. Both versions receive a deliberately inc
 
 ## Running the model harness
 
-The harness now generates version 7 prompts. Check out version 6 to reproduce the historical measurements. Supply the path to an extracted 5.8 source tree as the second argument to include the older prompts. Its runtime helper needs its own dev dependencies installed. The benchmark never reads user chat data or settings.
+The harness now generates version 8 prompts. Check out version 6 to reproduce the historical measurements. Supply the path to an extracted 5.8 source tree as the second argument to include the older prompts. Its runtime helper needs its own dev dependencies installed. The benchmark never reads user chat data or settings.
 
 For Artemis with the Gemma chat markers, point `LLAMA_COMPLETION` to the llama.cpp executable and run the following from the extension directory.
 
@@ -46,4 +48,4 @@ For Artemis with the Gemma chat markers, point `LLAMA_COMPLETION` to the llama.c
 LLAMA_COMPLETION="$HOME/llama.cpp/build/bin/llama-completion" bash bench/run.sh "$HOME/models/Artemis-31B-v1.2.i1-IQ4_XS.gguf" /path/to/extracted-5.8
 ```
 
-Omit the last argument to run only version 6. The runner prints the temporary directory with the raw prompts, outputs and timing logs. Score one point only when the full answer matches the table. For other model families, use their own chat template with the exported prompts. The offline regression suite checks evidence inclusion without a model.
+Omit the last argument to run only version 8. The runner prints the temporary directory with the raw prompts, outputs and timing logs. Score one point only when the full answer matches the table. For other model families, use their own chat template with the exported prompts. The offline regression suite checks evidence inclusion without a model.

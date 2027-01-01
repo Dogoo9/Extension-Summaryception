@@ -1,12 +1,22 @@
 import { bankKey, checkpoint, eligible, getBank, passage, repair, signature } from './memory.js';
 import { limits, namespace, settings } from './settings.js';
 import { instructions, parseUpdate } from './story.js';
-import { asksAboutPast, assemble, estimate, measure, plan, queryFor } from './recall.js';
+import { assemble, estimate, measure, plan, queryFor } from './recall.js';
 import { cancellable, request } from './connection.js';
 import { Vectors } from './vectors.js';
-import { continuity, layers, validateLayers } from './layers.js';
+import { continuity, validateLayers } from './layers.js';
 import { canGhost, syncGhosts } from './visibility.js';
 import { t as tr } from './translate.js';
+
+// Only a group generation identifies an individual speaker reliably.
+// A single card can narrate an ensemble.
+function speakerName(ctx) {
+    return ctx.groupId != null ? ctx.characters?.[ctx.characterId]?.name || ctx.name2 || '' : '';
+}
+
+function promptLimits(ctx, config, size = ctx.maxContext) {
+    return { ...limits(config, size), actor: speakerName(ctx) };
+}
 
 function register(ctx, text) {
     const c = settings(ctx);
@@ -91,7 +101,7 @@ export class Engine {
         this.sequence++;
         const t = this.target();
         this.vectors.sync(t);
-        this.report = t?.config.enabled ? assemble(t.bank, t.ctx.chat, limits(t.config, t.ctx.maxContext)) : null;
+        this.report = t?.config.enabled ? assemble(t.bank, t.ctx.chat, promptLimits(t.ctx, t.config)) : null;
         const ctx = this.context();
         const registered = register(ctx, this.report?.text || '');
         const hide = registered && this.report?.covered && t?.config.ghosting && !t.config.keepVisible && !this.recovering;
@@ -105,7 +115,8 @@ export class Engine {
         // Catch /hide, /unhide, branch cuts and changed cards before ST skips
         // hidden messages. Leave the prompt untouched during token-count dry runs.
         const t = this.target();
-        if (!t || this.visibilityBank !== t.bank || this.visibilityEpoch !== t.epoch) {
+        if (!t || this.visibilityBank !== t.bank || this.visibilityEpoch !== t.epoch
+            || this.report?.limits.actor !== speakerName(t.ctx)) {
             this.preview();
         } else {
             this.ghosted = syncGhosts(t.ctx, this.ghosted ? t.bank : null);
@@ -171,13 +182,14 @@ export class Engine {
         const { chat } = ctx;
         const history = type === 'swipe' ? chat.slice(0, -1) : chat;
         const query = queryFor(history);
-        const budget = limits(config, size || ctx.maxContext);
+        const budget = promptLimits(ctx, config, size || ctx.maxContext);
         const vectors = budget.recall ? await this.vectors.search(t, query) : [];
         if (!this.current(t) || seq !== this.sequence) return;
         const tokens = ctx.getTokenCountAsync ? text => ctx.getTokenCountAsync(text, 0) : null;
         const report = await measure(bank, history, budget, query, vectors, tokens);
         if (!this.current(t) || seq !== this.sequence) return;
-        if (!config.enabled || query !== queryFor(type === 'swipe' ? chat.slice(0, -1) : chat) || repair(bank, chat)) {
+        if (!config.enabled || budget.actor !== speakerName(this.context())
+            || query !== queryFor(type === 'swipe' ? chat.slice(0, -1) : chat) || repair(bank, chat)) {
             this.preview();
             return;
         }
@@ -189,7 +201,7 @@ export class Engine {
         if (registered && report.text && budget.shared && Array.isArray(core)) {
             this.budgets.set(core, { target: t, budget: {
                 maxTokens: budget.shared, usedTokens: report.tokens, text: report.text,
-                inactiveSources: asksAboutPast(query) ? [] : [...layers(bank).inactive],
+                inactiveSources: report.inactiveSources,
             } });
         }
         if (covered) this.recovering = false;
@@ -248,7 +260,7 @@ export class Engine {
             // Persist the flags and the checkpoint in the same host save.
             const { ctx, config } = target;
             const report = config.enabled && config.ghosting && !config.keepVisible && !this.recovering
-                ? assemble(next, ctx.chat, limits(config, ctx.maxContext)) : null;
+                ? assemble(next, ctx.chat, promptLimits(ctx, config)) : null;
             const hide = report?.covered && register(ctx, report.text);
             this.ghosted = syncGhosts(ctx, hide ? next : null);
             await ctx.saveMetadata();
@@ -294,9 +306,11 @@ export class Engine {
                 if (hashes.some((h, i) => !ctx.chat[i] || h !== signature(ctx.chat[i]))) {
                     throw new Error('Passage changed during compaction. Discarded the result.');
                 }
-                const { event, changes, arc, facts = [], omitted: invalid = 0 } = parseUpdate(raw);
+                const { event, changes, arc, scene, timeline, facts = [], omitted: invalid = 0 } = parseUpdate(raw);
                 const row = { from, to, text: event, changes };
-                if (arc) row.arc = arc;
+                if (arc != null) row.arc = arc;
+                if (scene != null) row.scene = scene;
+                if (timeline?.length) row.timeline = timeline;
                 const usable = facts.filter(f => f.source >= from && f.source <= to && eligible(ctx.chat[f.source]));
                 if (usable.length) row.facts = usable;
                 const skipped = invalid + facts.length - usable.length;
@@ -306,7 +320,7 @@ export class Engine {
                 omitted += skipped;
                 validateLayers(row, hashes);
                 const next = {
-                    ...bank, version: 7, hashes: [...bank.hashes, ...hashes.slice(from)],
+                    ...bank, version: 8, hashes: [...bank.hashes, ...hashes.slice(from)],
                     events: [...bank.events, row],
                 };
                 await this.save(target, next);

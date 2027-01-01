@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { context, core, reply } from './context.js';
+import { Engine } from '../engine.js';
 import { layers } from '../layers.js';
-import { getBank } from '../memory.js';
+import { getBank, signature } from '../memory.js';
 import { settings } from '../settings.js';
+import { parseTimeline } from '../timeline.js';
+import { bindUI } from '../ui.js';
 
-test('load real browser entry, drive tabs, compaction, editor, history and stale chat checks', async t => {
-    const ctx = context();
+function browser(t, ctx) {
     const dom = new JSDOM('<body><div id="extensions_settings2"></div></body>');
     const { window } = dom;
     globalThis.document = window.document;
@@ -19,11 +21,20 @@ test('load real browser entry, drive tabs, compaction, editor, history and stale
         for (const k of ['SillyTavern', 'Option', 'document', 'summaryception_recall', 'SummaryceptionMemory']) delete globalThis[k];
     });
     window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-    window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+    window.HTMLDialogElement.prototype.close = function () {
+        this.open = false;
+        this.dispatchEvent(new window.Event('close'));
+    };
     ctx.renderExtensionTemplateAsync = async (path, name) => {
         assert.equal(path, 'third-party/Extension-Summaryception');
         return readFileSync(new URL('../' + name + '.html', import.meta.url), 'utf8');
     };
+    return window;
+}
+
+test('load real browser entry, drive tabs, compaction, editor, history and stale chat checks', async t => {
+    const ctx = context();
+    const window = browser(t, ctx);
     ctx.extensionSettings.connectionManager = { profiles: [{ name: 'Demo', id: 'demo' }] };
     const commands = new Map();
     ctx.SlashCommandParser = { addCommandObject: c => commands.set(c.name, c.callback) };
@@ -132,4 +143,114 @@ test('load real browser entry, drive tabs, compaction, editor, history and stale
     assert.equal(ctx.extensionPrompts.summaryception.value, '');
     await extension.onDisable();
     assert.equal(globalThis.SummaryceptionMemory, undefined);
+});
+
+test('inspect original passages, claims and world transfers, then correct the timeline', async t => {
+    const ctx = context({ enabled: false });
+    const window = browser(t, ctx);
+    const el = id => document.getElementById('sc_' + id);
+    document.body.innerHTML = await ctx.renderExtensionTemplateAsync('third-party/Extension-Summaryception', 'settings');
+    const engine = new Engine(() => ctx);
+    const bank = getBank(ctx);
+    const law = { kind: 'canon', subject: 'Magic', key: 'Access', authority: 'narration', world: 'Earth' };
+    for (let i = 0; i < 32; i++) {
+        ctx.chat[i] ??= { name: 'Mara', mes: 'Mara follows the river, step ' + i };
+        bank.hashes.push(signature(ctx.chat[i]));
+        bank.events.push({ from: i, to: i, text: 'Journey ' + i, changes: {}, arc: 'Return', scene: 'Stop ' + i });
+    }
+    bank.events[0].timeline = parseTimeline('[0] | focus | Earth | Dock | Day 5 09:00\n[0] | present | Earth | Mara');
+    bank.events[0].facts = [{ ...law, source: 0, value: 'Forbidden' }];
+    bank.events[1].facts = [{ ...law, source: 1, value: 'Allowed', knownBy: ['Mara'] }];
+    bank.events[2].facts = [{ ...law, source: 2, value: 'Impossible', authority: 'rumour' }];
+    bank.events[3].timeline = parseTimeline([
+        '[3] | travel | Moon | Vale | Mara | Compass', '[3] | elapsed | Mara | 2d', '[3] | clock | Vale | Winter 8',
+    ].join('\n'));
+    bank.events[4].facts = [{ ...law, source: 4, value: 'Banned', world: 'Vale' }];
+    bindUI(engine, document.querySelector('.sc-settings'));
+    engine.refresh();
+    assert.match(el('world').textContent, /Vale.*Winter 8/);
+    assert.match(el('review').textContent, /Conflicting facts/);
+
+    await el('view_database').onclick();
+    el('tab_story').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    assert.equal(el('records').hidden, false);
+    assert.equal(el('overview').hidden, false);
+    assert.match(el('conflicts').textContent, /Magic/);
+    assert.match(el('facts').textContent, /Earth.*narration.*Known by Mara/);
+    assert.equal(el('facts').querySelectorAll('input').length, 2);
+    el('validity').value = 'past';
+    el('validity').onchange();
+    assert.match(el('facts').textContent, /Forbidden.*Replaced at #1/);
+    assert.equal(el('facts').querySelector('input'), null);
+    el('validity').value = 'claims';
+    el('validity').onchange();
+    assert.match(el('facts').textContent, /Impossible.*disputed.*rumour/);
+    assert.equal(el('facts').querySelector('input'), null);
+
+    el('tab_history').click();
+    assert.equal(el('results').querySelectorAll('details').length, 24);
+    el('results').querySelector('button').click();
+    assert.equal(el('results').querySelectorAll('details').length, 32);
+    el('arc').value = String(el('arc').options.length - 2);
+    el('arc').onchange();
+    assert.ok(el('chapter').options.length > 2);
+    el('chapter').value = '0';
+    el('chapter').onchange();
+    assert.ok(el('scene').options.length > 2);
+    el('scene').value = '0';
+    el('scene').onchange();
+    assert.equal(el('results').querySelectorAll('details').length, 1);
+    const selected = layers(bank).hierarchy.arcs.at(-1).from;
+    const result = el('results').querySelector('details');
+    result.open = true;
+    result.ontoggle();
+    assert.ok(result.textContent.includes(ctx.chat[selected].mes));
+    el('search').value = 'step 31';
+    el('search').oninput();
+    assert.match(el('results').textContent, /No matching/);
+    el('arc').value = '';
+    el('arc').onchange();
+    assert.match(el('results').textContent, /Journey 31/);
+
+    el('tab_timeline').click();
+    assert.match(el('worlds').textContent, /Vale.*Winter 8.*Mara.*2d elapsed.*Compass.*Earth/);
+    assert.match(el('warnings').textContent, /Mara/);
+    const transfer = [...el('log').querySelectorAll('details')].find(row => row.textContent.includes('Moon'));
+    transfer.open = true;
+    transfer.ontoggle();
+    assert.ok(transfer.textContent.includes(ctx.chat[3].mes));
+    const draft = el('timeline_draft');
+    assert.equal(draft.value, '');
+    el('edit_timeline').open = true;
+    el('edit_timeline').ontoggle();
+    const original = draft.value;
+    draft.value = '[99] | advance | Earth | 1h';
+    await el('save').onclick();
+    assert.match(el('edit_status').textContent, /original message/);
+    assert.equal(getBank(ctx), bank);
+    draft.value = original.replace('Moon', 'Earth');
+    await el('save').onclick();
+    assert.equal(getBank(ctx).events.length, 32);
+    assert.equal(layers(getBank(ctx)).timeline.warnings.length, 0);
+
+    await el('view_database').onclick();
+    el('tab_records').click();
+    el('fact_search').value = 'mara';
+    el('fact_search').oninput();
+    const input = el('facts').querySelector('input');
+    assert.equal(input.value, 'Allowed');
+    input.value = 'Restricted';
+    input.oninput();
+    el('tab_timeline').click();
+    el('edit_timeline').open = true;
+    el('edit_timeline').ontoggle();
+    draft.value = draft.value.replace('Winter 8', 'Winter 9');
+    await el('save').onclick();
+    const view = layers(getBank(ctx));
+    assert.equal(view.timeline.worlds.find(w => w.name === 'Vale').time, 'Winter 9');
+    assert.equal(view.facts.find(f => f.world === 'Earth').value, 'Restricted');
+    assert.equal(view.facts.find(f => f.world === 'Vale').value, 'Banned');
+    assert.equal(el('results').textContent, '');
+    assert.equal(draft.value, '');
+    await engine.shutdown();
 });

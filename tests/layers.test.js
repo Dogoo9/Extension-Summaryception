@@ -38,7 +38,7 @@ test('one request creates a source-linked arc and facts. Omit invalid optional l
     assert.equal(ctx.calls.length, 1);
     assert.match(engine.info, /Skipped 2/);
     const bank = getBank(ctx);
-    assert.equal(bank.version, 7);
+    assert.equal(bank.version, 8);
     const { arcs, facts } = layers(bank);
     assert.equal(arcs[0].title, 'Return to the quay');
     assert.equal(facts.length, 3);
@@ -51,7 +51,8 @@ test('one request creates a source-linked arc and facts. Omit invalid optional l
     malformed.events[0].facts[0].source = 70;
     assert.throws(() => validateImport(malformed, ctx.chat));
     assert.deepEqual(validateImport(structuredClone(bank), ctx.chat), bank);
-    assert.equal(validateImport({ ...blank(), version: 6 }, ctx.chat).version, 7);
+    assert.equal(validateImport({ ...blank(), version: 7 }, ctx.chat).version, 8);
+    assert.equal(validateImport({ ...blank(), version: 6 }, ctx.chat).version, 8);
 });
 
 test('corrections preserve old beliefs, source history, writer edits and a clearable value', () => {

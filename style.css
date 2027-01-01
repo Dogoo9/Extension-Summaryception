@@ -135,6 +135,9 @@
 .sc-settings .sc-inspect i { margin-right: .35em; }
 .sc-settings .sc-inspect[open] > summary { margin-bottom: .75em; }
 .sc-settings .sc-scene { border-bottom: none; }
+.sc-settings :is(#sc_world, #sc_review):empty { display: none; }
+.sc-settings #sc_world { color: var(--sc-accent); }
+.sc-settings #sc_review { margin-bottom: .6em; }
 .sc-settings #sc_scene_through { color: var(--sc-muted); opacity: 1; }
 .sc-settings #sc_checkpoint {
     border: 1px solid var(--sc-line);
@@ -216,26 +219,76 @@ dialog.sc-settings {
     background-color: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f2228), #191c21 25%);
     backdrop-filter: blur(24px);
     width: min(94vw, 44em);
-    max-height: 90dvh;
-    overflow: auto;
+    max-height: 94dvh;
+    height: min(45em, 94dvh);
+    box-sizing: border-box;
     border: 1px solid var(--sc-line);
     border-radius: 1em;
-    padding: 1.25em;
+    padding: clamp(.7em, 3vw, 1.2em);
     margin: auto;
     text-align: left;
 }
 dialog.sc-settings::backdrop { background-color: #090b10a8; }
+.sc-settings #sc_editor {
+    height: 100%;
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    container-type: inline-size;
+}
+.sc-settings #sc_editor [role=tabpanel] {
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: .8em .25em;
+    scroll-padding: .8em;
+}
+.sc-settings .sc-editor-footer { border-top: 1px solid var(--sc-line); padding-top: .75em; }
+.sc-settings #sc_edit_status { flex: 1 1 9em; margin: 0; }
 .sc-settings #sc_save { background: var(--sc-mint); color: #12251e; text-shadow: none; }
-.sc-settings #sc_history { border-top: 1px solid var(--sc-line); margin-top: 1em; padding-top: .8em; }
-.sc-settings #sc_history > summary { font-weight: 600; color: var(--sc-accent); }
-.sc-settings #sc_results details { padding: .7em; margin: .5em 0; border-radius: .55em; background: var(--sc-line); }
-.sc-settings #sc_results p { white-space: pre-wrap; font-size: .9em; }
-.sc-settings #sc_edit_status { flex: 1 1 12em; }
-.sc-settings #sc_editor :is(select, input).text_pole { width: 100%; min-width: 0; }
-.sc-settings .sc-fact { padding: .65em .8em; margin-block: .5em; background: var(--sc-line); border-radius: .55em; overflow-wrap: anywhere; }
-.sc-settings .sc-fact label { margin: 0; font-weight: 600; }
-.sc-settings .sc-fact input { margin-block: .45em; font-weight: 400; }
-.sc-settings .sc-fact summary { color: var(--sc-accent); font-size: .9em; }
-.sc-settings .sc-fact p { white-space: pre-wrap; }
-.sc-settings #sc_records { margin-top: .8em; }
-.sc-settings #sc_history { margin-top: 0; padding-top: 0; }
+.sc-settings #sc_editor :is(select, input).text_pole { display: block; width: 100%; min-width: 0; }
+.sc-settings #sc_editor :is(button, select, input) { min-height: 2.5em; }
+.sc-settings #sc_editor :is(button, input, summary, textarea, select):focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.sc-settings .sc-filters { display: flex; flex-wrap: wrap; gap: 0 .8em; }
+.sc-settings .sc-filters label { flex: 1 1 11em; min-width: 0; }
+.sc-settings .sc-notice { margin-top: .65em; border-inline-start: 3px solid #f3be57; padding-inline: .65em; }
+.sc-settings .sc-notice ul { padding-inline-start: 1.1em; margin-block: .3em .5em; }
+.sc-settings .sc-notice li { margin-block: .5em; font-size: .9em; }
+.sc-settings .sc-notice button { margin-block: .5em; }
+.sc-settings #sc_overview_text:not(:empty) {
+    border-inline-start: 2px solid var(--sc-accent);
+    color: var(--sc-muted);
+    padding-inline: .8em;
+    margin-block: .7em 1em;
+    font-size: .92em;
+    max-height: 8em;
+    overflow: auto;
+}
+.sc-settings #sc_edit_timeline { border: 0; color: var(--sc-accent); }
+.sc-settings #sc_edit_timeline > summary { padding-block: .65em; font-size: .93em; }
+.sc-settings #sc_edit_timeline label { color: var(--sc-ink); }
+.sc-settings #sc_timeline_examples code { display: block; white-space: pre-wrap; padding-block: .65em; font-size: .84em; }
+.sc-settings #sc_log_title { display: block; margin-top: 1em; }
+.sc-settings .sc-fact {
+    padding: .65em .8em;
+    margin-block: .65em;
+    background: color-mix(in srgb, var(--sc-ink) 7%, transparent);
+    border: 1px solid var(--sc-line);
+    border-radius: .55em;
+}
+.sc-settings .sc-fact.sc-current { border-color: var(--sc-accent); }
+.sc-settings .sc-current strong { color: var(--sc-accent); }
+.sc-settings #sc_worlds .sc-fact > div + div, .sc-settings #sc_worlds .sc-hint + div { margin-top: .4em; }
+.sc-settings #sc_worlds .sc-between { font-variant-numeric: tabular-nums; }
+.sc-settings #sc_facts label { margin: 0; font-weight: 600; }
+.sc-settings #sc_facts input { margin-block: .45em; font-weight: 400; }
+.sc-settings .sc-source { border-bottom: 1px solid var(--sc-line); }
+.sc-settings .sc-source summary { padding-block: .65em; }
+.sc-settings .sc-source[open] summary { color: var(--sc-accent); }
+.sc-settings .sc-source p { white-space: pre-wrap; font-size: .9em; margin-block: .3em .6em; }
+.sc-settings .sc-source + button { margin-block: .8em; }
+.sc-settings .sc-fact .sc-source { color: var(--sc-accent); font-size: .92em; border-bottom: none; margin-bottom: -.45em; }
+.sc-settings .sc-fact .sc-source p { color: var(--sc-ink); }
+@media (pointer: coarse) {
+    .sc-settings #sc_editor :is(button, select, input, summary) { min-height: 44px; }
+    .sc-settings #sc_editor .text_pole { font-size: max(1em, 16px); }
+}

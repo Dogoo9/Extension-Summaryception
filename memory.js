@@ -1,6 +1,6 @@
 // Append-only event history. Checkpoints contain only the sections that changed.
 // A branch can be replayed up to any intact event without another model call.
-import { validateLayers } from './layers.js';
+import { currentStory, validateLayers } from './layers.js';
 import { t } from './translate.js';
 import { namespace, settings } from './settings.js';
 import { messageSignature, firstSourceChange } from './source-signatures.js';
@@ -49,15 +49,11 @@ export function bankKey(ctx) {
 }
 
 export function blank() {
-    return { version: 7, pinned: '', hashes: [], events: [], legacy: [] };
+    return { version: 8, pinned: '', hashes: [], events: [], legacy: [] };
 }
 
-export function checkpoint(bank) {
-    const story = {};
-    for (const e of bank.events) {
-        if (e.changes) Object.assign(story, e.changes);
-    }
-    return story;
+export function checkpoint(bank, actor) {
+    return currentStory(bank, actor);
 }
 
 function priorBank(ctx, key) {
@@ -175,12 +171,12 @@ export function edit(bank, pinned, story, amendments = []) {
     if (amendments.length) entry.amendments = amendments;
     validateLayers(entry, bank.hashes);
     events.push(entry);
-    return { ...bank, version: 7, events, pinned: pinned.trim() };
+    return { ...bank, version: 8, events, pinned: pinned.trim() };
 }
 
 export function validateImport(data, chat) {
-    if (![6, 7].includes(data?.version) || typeof data.pinned !== 'string' || !Array.isArray(data.hashes)
-        || !Array.isArray(data.events) || !Array.isArray(data.legacy)) throw new Error(t`Select a Summaryception 6 or 7 backup.`);
+    if (![6, 7, 8].includes(data?.version) || typeof data.pinned !== 'string' || !Array.isArray(data.hashes)
+        || !Array.isArray(data.events) || !Array.isArray(data.legacy)) throw new Error(t`Select a Summaryception 6, 7 or 8 backup.`);
     if (data.hashes.length > chat.length || data.hashes.some((h, i) => h !== null && h !== signature(chat[i]))) {
         throw new Error('The backup belongs to a different history. Import Markdown instead.');
     }
@@ -204,5 +200,5 @@ export function validateImport(data, chat) {
         for (let i = entry.from; i <= entry.to; i++) covered.add(i);
     }
     if (data.hashes.some((hash, i) => hash && !covered.has(i))) throw new Error('Missing source events.');
-    return { version: 7, pinned: data.pinned, hashes: data.hashes, events: data.events, legacy: data.legacy };
+    return { version: 8, pinned: data.pinned, hashes: data.hashes, events: data.events, legacy: data.legacy };
 }

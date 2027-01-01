@@ -1,4 +1,4 @@
-// Summaryception 7 · SillyTavern browser entry point · AGPL-3.0
+// Summaryception 8 · SillyTavern browser entry point · AGPL-3.0
 import { Engine } from './engine.js';
 import { bindUI } from './ui.js';
 import { checkpoint } from './memory.js';

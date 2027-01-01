@@ -9,7 +9,7 @@ const el = id => document.getElementById('sc_' + id);
 const set = (id, text) => { el(id).textContent = text; };
 const number = n => n.toLocaleString();
 
-function tabs(root) {
+function tabs(root, changed) {
     const list = [...root.querySelectorAll('[role=tab]')];
     const select = active => {
         for (const tab of list) {
@@ -19,6 +19,7 @@ function tabs(root) {
             tab.tabIndex = on ? 0 : -1;
             el(tab.dataset.tab).hidden = !on;
         }
+        changed?.(active.dataset.tab);
     };
     for (const [i, tab] of list.entries()) {
         tab.onclick = () => select(tab);
@@ -32,6 +33,7 @@ function tabs(root) {
         };
     }
     select(list[0]);
+    return select;
 }
 
 function meter(id, value, max, estimated = true) {
@@ -82,7 +84,7 @@ function configure(engine, root) {
 }
 
 export function bindUI(engine, root) {
-    tabs(root);
+    tabs(root.querySelector('.inline-drawer'));
     configure(engine, root);
     function action(id, task) {
         el(id).onclick = async () => {
@@ -93,7 +95,7 @@ export function bindUI(engine, root) {
             engine.refresh();
         };
     }
-    const checkEditor = bindEditor(engine, el, action);
+    const checkEditor = bindEditor(engine, el, action, tabs);
     action('once', () => engine.compact());
     action('catchup', () => engine.compact('catchup'));
     action('stop_summarize', () => engine.stop());
@@ -150,6 +152,12 @@ export function bindUI(engine, root) {
         const scene = t && checkpoint(t.bank);
         const through = t?.bank.hashes.length || 0;
         set('scene_through', through ? 'Through #' + (through - 1) : '');
+        const local = view?.timeline.worlds.find(w => w.name === view.timeline.world);
+        set('world', local ? [local.name, local.place, local.time].filter(Boolean).join(' · ') : '');
+        const reviews = [];
+        if (view?.conflicts.length) reviews.push(tr`Conflicting facts · ${view.conflicts.length}`);
+        if (view?.timeline.warnings.length) reviews.push(tr`Timeline warnings · ${view.timeline.warnings.length}`);
+        set('review', reviews.join('  /  '));
         set('checkpoint', [view?.arcs.at(-1)?.title, scene?.Scene, scene?.['Open threads'] && 'Open threads\n' + scene['Open threads']].filter(Boolean).join('\n\n')
             || 'The scene will appear after the first compaction. You can add notes now.');
         for (const id of ['view_database', 'backup', 'restore', 'clear', 'export_md', 'import_md']) el(id).disabled = !t || busy;

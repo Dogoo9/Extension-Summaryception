@@ -21,9 +21,9 @@ function recall(file, memory) {
 }
 
 const input = instructions({}, '', passage(initial, 0, initial.length - 1), 480);
-save('compact7', input.system, input.prompt);
+save('compact8', input.system, input.prompt);
 const { bank, chat } = longScene();
-recall('recall7', assemble(bank, chat, { story: 2000, recall: 2000, total: 4000 }).text);
+recall('recall8', assemble(bank, chat, { story: 2000, recall: 2000, total: 4000 }).text);
 if (old) {
     const { runtime } = await import(pathToFileURL(resolve(old, 'tests/runtime-helper.js')));
     const config = { turnsPerSummary: 4, stateBlockEnabled: true, compactRP: true, scaleCompactRP: true, contextBudget: 8092 };

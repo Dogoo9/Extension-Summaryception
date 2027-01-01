@@ -48,7 +48,9 @@
                 </section>
                 <section class="sc-scene">
                     <div class="sc-between"><strong>Scene checkpoint</strong><small id="sc_scene_through"></small></div>
+                    <small id="sc_world" class="sc-hint"></small>
                     <div id="sc_checkpoint"></div>
+                    <small id="sc_review" class="sc-hint"></small>
                 </section>
                 <button type="button" id="sc_view_database"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Open memory</button>
             </div>
@@ -137,25 +139,77 @@
             <strong id="sc_editor_title">Story memory</strong>
             <button class="menu_button" id="sc_close" type="button">Close</button>
         </div>
-        <label>Pinned notes<textarea rows="3" class="text_pole" id="sc_pins" placeholder="Rules, canon and details the model must leave alone"></textarea></label>
-        <small class="sc-hint">Only you can change pinned notes. Keep them short enough to fit the prompt.</small>
-        <label>Living story<textarea rows="11" id="sc_story" class="text_pole" spellcheck="true"></textarea></label>
-        <small class="sc-hint">Use ## Scene, ## Cast, ## Relationships, ## Possessions, ## Open threads and ## Canon. Editing an earlier message rewinds the story to its last intact checkpoint.</small>
-        <div class="sc-between">
+        <div class="sc-tabs" role="tablist" aria-labelledby="sc_editor_title">
+            <button type="button" id="sc_tab_story" class="sc-tab" role="tab" aria-controls="sc_notes" data-tab="notes" data-i18n="Story">Story</button>
+            <button type="button" id="sc_tab_records" class="sc-tab" role="tab" aria-controls="sc_records" data-tab="records" data-i18n="Facts">Facts</button>
+            <button type="button" id="sc_tab_timeline" class="sc-tab" role="tab" aria-controls="sc_timeline" data-tab="timeline" data-i18n="Timeline">Timeline</button>
+            <button type="button" id="sc_tab_history" class="sc-tab" role="tab" aria-controls="sc_history" data-tab="history" data-i18n="History">History</button>
+        </div>
+        <div role="tabpanel" id="sc_notes" aria-labelledby="sc_tab_story">
+            <label>Pinned notes<textarea rows="3" class="text_pole" id="sc_pins" placeholder="Rules, canon and details the model must leave alone"></textarea></label>
+            <small class="sc-hint">Only you can change pinned notes. Keep them short enough to fit the prompt.</small>
+            <label>Living story<textarea rows="11" id="sc_story" class="text_pole" spellcheck="true"></textarea></label>
+            <small class="sc-hint">Use ## Scene, ## Cast, ## Relationships, ## Possessions, ## Open threads and ## Canon. Editing an earlier message rewinds the story to its last intact checkpoint.</small>
+        </div>
+        <div role="tabpanel" id="sc_records" aria-labelledby="sc_tab_records" hidden>
+            <strong data-i18n="Characters and canon">Characters and canon</strong>
+            <details id="sc_conflicts" class="sc-notice" hidden>
+                <summary data-i18n="Review conflicting facts">Review conflicting facts</summary>
+                <ul id="sc_conflict_list"></ul>
+            </details>
+            <div class="sc-filters">
+                <label><span data-i18n="Subject">Subject</span><select id="sc_subject" class="text_pole"></select></label>
+                <label><span data-i18n="Show">Show</span><select id="sc_validity" class="text_pole">
+                    <option value="active" data-i18n="Current facts">Current facts</option>
+                    <option value="claims" data-i18n="Unverified claims">Unverified claims</option>
+                    <option value="past" data-i18n="Past facts">Past facts</option>
+                </select></label>
+            </div>
+            <label><span data-i18n="Search facts">Search facts</span><input type="search" id="sc_fact_search" class="text_pole"></label>
+            <small class="sc-hint" id="sc_fact_help" data-i18n="Clear a value and save to remove the fact.">Clear a value and save to remove the fact.</small>
+            <div id="sc_facts"></div>
+        </div>
+        <div role="tabpanel" id="sc_timeline" aria-labelledby="sc_tab_timeline" hidden>
+            <strong data-i18n="Worlds and clocks">Worlds and clocks</strong>
+            <details id="sc_warnings" class="sc-notice" hidden>
+                <summary data-i18n="Review timeline warnings">Review timeline warnings</summary>
+                <ul id="sc_warning_list"></ul>
+            </details>
+            <details id="sc_edit_timeline" class="sc-group">
+                <summary data-i18n="Edit timeline">Edit timeline</summary>
+                <label><span data-i18n="One event per line, starting with its message number">One event per line, starting with its message number</span>
+                    <textarea rows="6" class="text_pole" id="sc_timeline_draft" spellcheck="false"></textarea>
+                </label>
+                <small class="sc-hint" data-i18n="Saving replaces all timeline entries. Reopen memory to view updates.">Saving replaces all timeline entries. Reopen memory to view updates.</small>
+                <details id="sc_timeline_examples">
+                    <summary data-i18n="Examples">Examples</summary>
+                    <code>[12] | focus | Earth | Dock | Day 5 09:00
+[13] | clock | Vale | Winter 8
+[14] | advance | Earth | 10m
+[15] | present | Earth | Mara, Jo
+[16] | travel | Earth | Vale | Mara, Leo | brass key
+[17] | elapsed | Mara | 3d
+[18] | flashback | Earth | childhood</code>
+                </details>
+            </details>
+            <div id="sc_worlds"></div>
+            <strong id="sc_log_title" data-i18n="Timeline events">Timeline events</strong>
+            <div id="sc_log"></div>
+        </div>
+        <div role="tabpanel" id="sc_history" aria-labelledby="sc_tab_history" hidden>
+            <strong data-i18n="Story arcs and original messages">Story arcs and original messages</strong>
+            <div class="sc-filters">
+                <label><span data-i18n="Story arc">Story arc</span><select id="sc_arc" class="text_pole"></select></label>
+                <label hidden><span data-i18n="Chapter">Chapter</span><select id="sc_chapter" class="text_pole"></select></label>
+                <label hidden><span data-i18n="Scene">Scene</span><select id="sc_scene" class="text_pole"></select></label>
+            </div>
+            <div id="sc_overview_text"></div>
+            <input type="search" id="sc_search" class="text_pole" placeholder="Search names, places or exact words" aria-label="Search saved events and dialogue">
+            <div id="sc_results"></div>
+        </div>
+        <div class="sc-between sc-editor-footer">
             <small class="sc-hint" id="sc_edit_status" role="status"></small>
             <button class="menu_button" id="sc_save" type="button">Save memory</button>
         </div>
-        <details class="sc-group" id="sc_records">
-            <summary data-i18n="Characters and canon">Characters and canon</summary>
-            <small class="sc-hint" data-i18n="Edit a value or clear it to remove the fact, then save memory.">Edit a value or clear it to remove the fact, then save memory.</small>
-            <label><span data-i18n="Subject">Subject</span><select id="sc_subject" class="text_pole"></select></label>
-            <div id="sc_facts"></div>
-        </details>
-        <details class="sc-group" id="sc_history">
-            <summary data-i18n="Story arcs and original messages">Story arcs and original messages</summary>
-            <label><span data-i18n="Story arc">Story arc</span><select id="sc_arc" class="text_pole"></select></label>
-            <input type="search" id="sc_search" class="text_pole" placeholder="Search names, places or exact words" aria-label="Search saved events and dialogue">
-            <div id="sc_results"></div>
-        </details>
     </div>
 </div>

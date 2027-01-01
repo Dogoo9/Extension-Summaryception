@@ -1,32 +1,78 @@
-# Summaryception 7
+# Summaryception 8
 
-Summaryception keeps recent dialogue in the prompt, saves a scene checkpoint and searches earlier events and messages. Story arcs, character records and original messages share a timeline. Local search runs in the browser.
+Summaryception keeps recent dialogue in the prompt and retrieves earlier events, facts and quotes from the chat. Each world has its own story checkpoint and clock. The browser builds larger summaries from saved events and keeps a link to each original passage.
 
 ## Start here
 
 1. Reload SillyTavern and open **Extensions → Summaryception**. This version uses the extension activation hooks available in SillyTavern 1.20.2.
 2. Check **Settings → Compaction model**. Choose the current connection, a saved profile or an OpenAI-compatible endpoint. Direct endpoint keys are saved in SillyTavern settings. Connection profiles can keep credentials managed by the host.
 3. Open **Tools → One passage** to try a compaction. **Catch up** repeats until recent dialogue fits its target or only the last two replies remain. Each passage costs a generation. Stop discards an unfinished result, though the provider may finish the request.
-4. Open **Overview → Open memory**. Review the story, correct character facts, and put must-keep rules in Pinned. Expand a source to check its original wording. Clearing a fact value removes it from current records on save. Edit the story too if it repeats the error.
+4. Open **Overview → Open memory**. **Story** holds the current world and pinned notes. **Facts** shows current records, unverified claims and past values. **Timeline** shows clocks and transfers. **History** lets you browse summaries and search original dialogue.
 5. Use **Inspect prompt** for the preview and last generation. Check whether SillyTavern included the registered memory in the assembled request. Some templates omit or transform extension prompts.
 
 Pause stops automatic compaction and keeps recall active. In groups, all speakers share one memory for the chat and automatic compaction waits for the group to finish.
 
-## What goes into memory
+## How the layers work
 
-Each successful compaction saves one event covering a range of zero-based message IDs. The model receives the numbered passage, pins, previous story, current arc and a limited selection of related records in one request.
+Each compaction uses one generation. The model receives numbered dialogue, pins, the previous story and a bounded selection of recent context and relevant facts. It returns an episode caption, changes to the story and optional titles, facts and timeline entries.
 
-| Layer | What is saved | How it is used |
-| --- | --- | --- |
-| Dialogue | Original SillyTavern messages | Recent dialogue and relevant short quotations, including nearby answers |
-| Episodes | Event captions, source ranges and changed story sections | Searchable events and checkpoints for edits and branches |
-| Characters | State, beliefs, relationships, possessions and promises | Current values for the people and topics in the scene |
-| Arcs | Storyline title and linked episodes | Consecutive episodes with the same title form a chapter. A matching older chapter can recall its opening and latest event. |
-| Canon | World facts, the Canon section and writer pins | Persistent rules. Pins have first claim on space. |
+| Level | Content |
+| --- | --- |
+| 0 · Dialogue | SillyTavern messages, addressed by their zero-based indices |
+| 1 · Episode | A saved caption, range of source messages and updates from one passage |
+| 2 · Scene | Up to four episodes sharing a title or two untitled episodes |
+| 3 · Chapter | Up to three scenes in the same arc |
+| 4 · Arc | A continuous run of chapters in the same storyline. An untitled arc covers up to eight episodes. |
+| 5 · Campaign | A bounded overview drawn from the arcs |
 
-Every character or canon update cites a passage message. A new value for the same kind, subject and key supersedes the previous value. Beliefs stay separate from world facts. Ordinary recall skips superseded original messages when they support no other current fact. Questions about the past can retrieve them. A retcon or a swipe rewinds affected events and replays the remaining records. A different spelling of a key may create a second record.
+Levels 2–5 are extracts. Each level selects the opening, outcome and distinctive developments from the level below. Repetition receives less room. Brief summaries can omit details. Search and source links still reach the original dialogue. The browser rebuilds these levels from the event log after an edit, swipe, import or branch change. This uses no extra model requests.
 
-A malformed or truncated story leaves the original passage available. Invalid optional fact rows are omitted with a warning when there is a usable update. Review **Characters and canon** after changing models. A valid message number proves the source exists, but the model can still misinterpret it.
+Ask “What happened during Departure?” to recall a named arc. Ask “Where did Mara originally leave the key?” to include superseded evidence. Name the earlier world for a past visit, or ask for “the story so far” to span worlds. These English cues affect retrieval. The memory preview shows the actual text sent for the current query.
+
+## Worlds, clocks and travellers
+
+**Timeline → Edit timeline** replaces the timeline on save. Use the source number from the original passage. The following example starts at the dock, sends Mara and a key to Vale, and brings Mara home alone.
+
+```text
+[0] | focus | Earth | Dock | Day 5 09:00
+[1] | present | Earth | Mara, Jo
+[2] | travel | Earth | Vale | Mara | brass key
+[3] | focus | Vale | Hall | Day 1 11:00
+[4] | advance | Vale | 3d
+[4] | elapsed | Mara | 3d
+[5] | travel | Vale | Earth | Mara | -
+[5] | advance | Earth | 10m
+[5] | focus | Earth | Dock | -
+```
+
+Earth now reads Day 5 09:10. Vale reads Day 4 11:00. Mara has experienced three days. Jo stayed on Earth and the key was last seen in Vale. The extension never infers a clock ratio. A traveller's elapsed time tracks explicit durations. It cannot establish their age on its own.
+
+- `focus` sets the active world. A dash clears the place or retains the last clock. `clock` sets a world's time without moving the scene.
+- `advance` adds a duration to a world, and `elapsed` adds one to a person. Examples include `10m`, `3d 2h` and `1y 2mo`. Standard 24-hour times, numbered days and ISO dates support arithmetic. Custom calendars and calendar years or months retain their labels with an offset.
+- `present` records named people in a world. `travel` changes focus and moves the named people and objects. Add a focus entry for a known arrival location. Other locations are last sightings.
+- `[6] | flashback | Earth | childhood` marks message 6 as historical. That message's clock, transfer and fact updates cannot replace present state. Keep a present update on a different message if possible.
+
+When continuing an older chat, check the first recorded world. Earlier messages without a world remain in History. Once a world is known, ordinary recall excludes unplaced original passages and local rules. If you know where the story began, add a focus entry to the first saved passage.
+
+## Characters, claims and canon
+
+Each fact has a message number, kind, subject, key and value. Optional fields describe scope, basis and who knows it.
+
+```text
+[1] | canon | Magic | fuel | sunlight | Earth | narration | -
+[3] | canon | Magic | fuel | moonlight | Vale | observation | -
+[3] | knowledge | Mara@Earth | password | lily | * | narration | Mara
+[4] | physical | Mara@Vale | eyes | violet | * | observation | -
+[5] | state | Jo | health | ill | - | rumour | -
+```
+
+The same subject, kind, key and scope update one record. Stable names like `Mara@Earth` and `Mara@Vale` distinguish counterparts. Character details follow the person by default. A canon entry defaults to the world at its source. A regional rule such as `Earth/Dock` takes priority over the world rule at the dock. Use `*` for a universal fact. Pinned notes apply in every world.
+
+The model can record identity, physical condition, state of mind, knowledge, beliefs, relationships, possessions, promises, history, presence, other state and canon. Dialogue, rumours and inferences stay separate from established world facts. A character's belief or knowledge can still be recorded as their own. Ask about a rumour or disputed claim to include it with a label. Clear a current value in **Facts** to retire it or correct it and save. Edit **Story** too if the prose repeats an error.
+
+When a group speaker is identified, the extension filters private facts and their sources for that speaker. A single card can narrate multiple characters and receives labelled knowledge. Treat these labels as roleplay guidance. Live dialogue, pins, generated prose, other extensions and misattributed sources can still reveal secrets.
+
+A malformed story, invalid timeline or truncated response leaves the passage available. Invalid optional facts can be skipped with a warning. A valid citation proves that a message exists. Always check important details against the source, especially after changing models.
 
 ## Budgets
 
@@ -53,9 +99,9 @@ Optional **Enable and sync** sends event captions and the latest search query to
 
 Turning Summaryception off releases its flags in the open chat. If a measured prompt fails after the host already filtered the originals, generation stops and releases the flags for a retry. **Before uninstalling**, choose prompt-only mode and open and save each previously ghosted chat. The extension cannot release persisted flags in unopened chats while uninstalled. Applying a manual hide to an already ghosted message gives no distinct signal to SillyTavern.
 
-**Tools → Back up JSON** includes saved sources by reference, event history, arcs, records and pins. Keep the original chat separately. Restore verifies the message signatures and accepts v6 and v7 backups. **Save memory.md** exports the editable story and pins. The full log stays in JSON. **Clear this memory** clears the current bank and releases its messages.
+**Tools → Back up JSON** includes saved sources by reference, event history, arcs, records and pins. Keep the original chat separately. Restore verifies the message signatures and accepts v6, v7 and v8 backups. **Save memory.md** exports the active world's story and pins. The full log stays in JSON. **Clear this memory** clears the current bank and releases its messages.
 
-The v6 metadata key and optional vector index identity are retained. Earlier events stay readable and untitled events are grouped for browsing. New compactions create records and named arcs. Existing summaries are not automatically regenerated. Supported 5.x summaries, notebook and records can migrate on first access. The older SQLite helper is retained for installations that symlink it. The browser never invokes that helper. Back up before downgrading.
+The v6 metadata key and optional vector index identity are retained. Earlier events stay readable and untitled events are grouped for browsing. New compactions can add facts, titles and timeline entries. Existing summaries are not automatically regenerated. Supported 5.x summaries, notebook and records can migrate on first access. The older SQLite helper is retained for installations that symlink it. The browser never invokes that helper. Back up before downgrading.
 
 Commands include `/sc-status`, `/sc-preview`, `/sc-injected` and `/sc-db`.
 
