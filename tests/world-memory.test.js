@@ -221,7 +221,7 @@ test('malformed and hidden timeline sources leave the passage live and fail back
         assert.equal(getBank(ctx).events.length, 0);
         assert.equal(engine.ghosted, 0);
     }
-    assert.throws(() => parseUpdate(cross[0].replace('focus', 'guess')), /timeline/);
+    assert.throws(() => parseUpdate(cross[0].replace('[0]', '[n]')), /timeline.*line 1/);
     assert.throws(() => parseUpdate(cross[0].replace('## End', '## Timeline\nNone\n## End')), /repeated/);
     const { bank, chat } = fixture({ text: 'Time passed.', timeline: parseTimeline('0 | elapsed | Mara | 3d') });
     bank.events[0].timeline[0].world = 789;

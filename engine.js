@@ -278,6 +278,7 @@ export class Engine {
         const job = this.job = new AbortController();
         let count = 0;
         let omitted = 0;
+        let skippedTimeline = 0;
         this.info = '';
         this.failure = '';
         try {
@@ -306,7 +307,8 @@ export class Engine {
                 if (hashes.some((h, i) => !ctx.chat[i] || h !== signature(ctx.chat[i]))) {
                     throw new Error('Passage changed during compaction. Discarded the result.');
                 }
-                const { event, changes, arc, scene, timeline, facts = [], omitted: invalid = 0 } = parseUpdate(raw);
+                const update = parseUpdate(raw);
+                const { event, changes, arc, scene, timeline, facts = [], omitted: invalid = 0 } = update;
                 const row = { from, to, text: event, changes };
                 if (arc != null) row.arc = arc;
                 if (scene != null) row.scene = scene;
@@ -314,10 +316,9 @@ export class Engine {
                 const usable = facts.filter(f => f.source >= from && f.source <= to && eligible(ctx.chat[f.source]));
                 if (usable.length) row.facts = usable;
                 const skipped = invalid + facts.length - usable.length;
-                if (skipped && !usable.length && !Object.keys(changes).length) {
+                if ((skipped || update.skippedTimeline) && !timeline?.length && !usable.length && !Object.keys(changes).length) {
                     throw new Error(tr`No valid memory changes. Check the compaction model.`);
                 }
-                omitted += skipped;
                 validateLayers(row, hashes);
                 const next = {
                     ...bank, version: 8, hashes: [...bank.hashes, ...hashes.slice(from)],
@@ -325,10 +326,13 @@ export class Engine {
                 };
                 await this.save(target, next);
                 if (!this.current({ ...target, bank: next }) || job.signal.aborted) break;
+                omitted += skipped;
+                skippedTimeline += update.skippedTimeline || 0;
                 count++;
                 this.info = 'Compacted ' + count + (count === 1 ? ' passage' : ' passages') + ' through #' + to + '.';
+                if (skippedTimeline) this.info += ' ' + tr`Skipped timeline entries · ${skippedTimeline}`;
+                if (omitted) this.info += ' ' + tr`Skipped ${omitted} invalid facts. Review the saved events.`;
             } while (mode === 'catchup');
-            if (omitted) this.info = tr`Skipped ${omitted} invalid facts. Review the saved events.`;
         } catch (error) {
             if (!job.signal.aborted) this.failure = error.message || String(error);
         } finally {

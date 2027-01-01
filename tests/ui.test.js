@@ -228,6 +228,18 @@ test('inspect original passages, claims and world transfers, then correct the ti
     await el('save').onclick();
     assert.match(el('edit_status').textContent, /original message/);
     assert.equal(getBank(ctx), bank);
+    let confirmations = 0;
+    globalThis.confirm = () => { confirmations++; return false; };
+    try {
+        for (const empty of ['', 'None.']) {
+            draft.value = empty;
+            await el('save').onclick();
+            assert.equal(getBank(ctx), bank);
+        }
+        assert.equal(confirmations, 2);
+    } finally {
+        delete globalThis.confirm;
+    }
     draft.value = original.replace('Moon', 'Earth');
     await el('save').onclick();
     assert.equal(getBank(ctx).events.length, 32);

@@ -7,7 +7,7 @@
     "js": "index.js",
     "css": "style.css",
     "author": "Lodactio, Dogoo9",
-    "version": "8.0.0",
+    "version": "8.0.1",
     "hooks": {
         "activate": "onActivate",
         "disable": "onDisable",

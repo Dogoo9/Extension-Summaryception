@@ -72,7 +72,9 @@ The model can record identity, physical condition, state of mind, knowledge, bel
 
 When a group speaker is identified, the extension filters private facts and their sources for that speaker. A single card can narrate multiple characters and receives labelled knowledge. Treat these labels as roleplay guidance. Live dialogue, pins, generated prose, other extensions and misattributed sources can still reveal secrets.
 
-A malformed story, invalid timeline or truncated response leaves the passage available. Invalid optional facts can be skipped with a warning. A valid citation proves that a message exists. Always check important details against the source, especially after changing models.
+Ordinary dialogue can omit the timeline. Summaryception accepts common no-change markers, Markdown tables and explicit durations such as `10 minutes`. It skips malformed optional rows with a count in Overview when the passage still has a usable update. Review the saved passage in **History** and correct missing clocks in **Timeline**.
+
+An incomplete story, invalid timeline source or broken transfer or flashback leaves the passage available for another attempt. This protects the active world and present state. A valid citation proves that a message exists. Check important details against the source, especially after changing models.
 
 ## Budgets
 

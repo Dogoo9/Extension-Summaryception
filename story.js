@@ -1,5 +1,5 @@
 // One request records an episode and updates only changed sections. AGPL-3.0
-import { parseTimeline } from './timeline.js';
+import { timelineEntry } from './timeline.js';
 import { t } from './translate.js';
 
 export const kinds = ['identity', 'physical', 'mind', 'knowledge', 'state', 'belief', 'relationship',
@@ -50,7 +50,7 @@ Goals, promises, deadlines.
 ## Canon
 Established rules for this world only.
 ## Timeline
-Use only applicable lines in chronological message order. Replace [n] with the exact source ID. Use exact world names. Use - for an unknown place, clock or list. Skip unknown durations. Travel changes focus. Add focus for a known destination place. A dash in focus keeps the last clock.
+Optional. Omit this whole section for ordinary dialogue without a timeline change. Keep unnamed locations in Scene. Output only applicable rows, in message order. No table, heading row or commentary. Replace [n] with the exact message number.
 [n] | focus | world | place | local time
 [n] | clock | world | local time
 [n] | advance | world | duration
@@ -62,7 +62,8 @@ Use only applicable lines in chronological message order. Replace [n] with the e
 [n] | kind | subject | key | value | scope | basis | known by
 ## End
 
-Scene through Canon describe the final active world. Keep private and disputed information in Facts alone. Scene through Canon are complete replacements when changed. Keep valid details, use None to clear. On return restore local rules. Timeline records changes only. Use comma lists and durations like 2d 3h or 10m. Never infer clock ratios, ageing or travellers. No double counting a time jump.
+Scene through Canon describe the final active world. Keep private and disputed information in Facts alone. Replace changed sections in full. Use None to clear. On return restore local rules.
+Timeline needs exact world names, except elapsed. Use - for an unknown place or clock in focus. Use comma lists. Present requires names. Travel changes focus and needs a destination and travellers or items. Use - for an empty travel list. Only record explicit durations like 2d 3h or 10m. Never infer clock ratios, ageing or travellers. No double counting a time jump.
 Facts are terse changes. Prioritize corrections, secrets, changes of ownership and unresolved obligations. Reuse subject and key. Kind: ${kinds.join(', ')}. Separate reality from beliefs and claims. Use the believer as subject. Label counterparts consistently (Name@origin). Scope: world or world/region for local rules, * for universal or portable facts, - for default. Basis: narration, observation, dialogue, rumour, inference, disputed, historical or retired. Known by: comma-separated names for private knowledge, otherwise -. Never promote a claim to world truth. Use exact [n] from this passage.`;
     const prompt = JSON.stringify({ pinned, previous: markdown(story), continuity, passage });
     return { system, prompt };
@@ -80,10 +81,58 @@ export function validFact(fact) {
             && fact.knownBy.length <= 80 && fact.knownBy.every(name => field(name, 100))));
 }
 
+// Formatting belongs to the model response, never to the stored records.
+function modelRows(text = '') {
+    const rows = [];
+    for (const [i, raw] of text.split(/\r?\n/).entries()) {
+        let line = raw.trim().replace(/^[-*•]\s+/, '').trim();
+        if (!line) continue;
+        line = line.replace(/^\||\|$/g, '');
+        const fields = line.split('|').map(s => s.trim());
+        if (fields.length === 1 && /^(?:[-–—]|\(?(?:none|n\/?a|unchanged|no (?:timeline )?(?:changes?|events?|updates?))\.?\)?)$/i.test(fields[0])) continue;
+        if (fields.every(s => /^:?-{2,}:?$/.test(s))) continue;
+        if (/^(?:source|message|id|#)(?: id)?$/i.test(fields[0]) && /^(?:kind|action|type|event)$/i.test(fields[1])) continue;
+        fields[0] = fields[0].replace(/^\[#(\d+)\]$/, '[$1]');
+        rows.push({ fields, line: i + 1 });
+    }
+    return rows;
+}
+
+function compactDuration(text) {
+    return text.replace(/(\d)\s*(years?|months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/gi,
+        (_, digit, unit) => digit + (/^mo/i.test(unit) ? 'mo' : unit[0].toLowerCase()));
+}
+
+function readTimeline(text) {
+    const timeline = [];
+    let skipped = 0;
+    for (const { fields, line } of modelRows(text)) {
+        const action = fields[1]?.toLowerCase();
+        for (let i = 2; i < fields.length; i++) {
+            if (/^(?:[–—]|n\/?a|unknown|none)?$/i.test(fields[i])) fields[i] = '-';
+        }
+        if (action !== 'flashback' && action !== 'travel' && fields.length > 2 && fields.slice(2).every(value => value === '-')) continue;
+        if (action === 'clock' && fields[3] === '-') continue;
+        if ((action === 'elapsed' || action === 'advance') && fields[3]) fields[3] = compactDuration(fields[3]);
+        if (action === 'focus' && fields.length === 4) fields.push('-');
+        if (action === 'flashback' && fields.length === 3) fields.push('-');
+        const entry = timelineEntry(fields);
+        if (entry) {
+            timeline.push(entry);
+            continue;
+        }
+        // A lost crossing or flashback could assign new canon to the wrong
+        // world or overwrite the present. Never guess the intended scope.
+        if (action === 'travel' || action === 'flashback' || (action === 'focus' && fields[2] && fields[2] !== '-')) {
+            throw new Error(t`Invalid timeline location or flashback on line ${line} of the Timeline section. Retry compaction.`);
+        }
+        skipped++;
+    }
+    return { timeline, skipped };
+}
+
 function readFacts(text) {
-    if (!text || /^none\.?$/i.test(text)) return [];
-    return text.split(/\n/).filter(line => line.trim()).map(line => {
-        const fields = line.trim().replace(/^[-*]\s+/, '').split('|').map(x => x.trim());
+    return modelRows(text).map(({ fields }) => {
         const [at, kind, subject, key, value, scope, basis, names] = fields;
         const number = /^(?:\[(\d+)\]|#?(\d+))$/.exec(at);
         const fact = { source: Number(number?.[1] ?? number?.[2]), kind: kind?.toLowerCase(), subject, key, value };
@@ -107,7 +156,7 @@ export function parseUpdate(raw) {
     const match = /^## Event\s*\n([\s\S]+?)\n## End\s*$/i.exec(text);
     if (!match) throw new Error('Incomplete response. Expected ## Event and ## End. Try a higher output limit or another connection.');
     const body = match[1].trim();
-    if (/^#(?!# |\d+\s*\|)/m.test(body)) throw new Error('Invalid story heading.');
+    if (/^#(?!# |\d*\s*\|)/m.test(body)) throw new Error('Invalid story heading.');
     const next = body.search(/^## /m);
     const event = (next < 0 ? body : body.slice(0, next)).trim();
     if (!event || event.length > 4096 || /^(?:## |none$)/i.test(event)) throw new Error('Missing or oversized event.');
@@ -123,7 +172,7 @@ export function parseUpdate(raw) {
     if (arc.length > 140 || arc.includes('\n')) throw new Error(t`Use one line for the story arc.`);
     const scene = headings.get('Scene title') || '';
     if (scene.length > 140 || scene.includes('\n')) throw new Error(t`Use one line for the scene title.`);
-    const timeline = parseTimeline(headings.get('Timeline') || '');
+    const { timeline, skipped } = readTimeline(headings.get('Timeline'));
     headings.delete('Timeline');
     headings.delete('Scene title');
     const rows = readFacts(headings.get('Facts'));
@@ -138,10 +187,13 @@ export function parseUpdate(raw) {
     }
     const update = { event, changes };
     if (timeline.length) update.timeline = timeline;
+    if (skipped) update.skippedTimeline = skipped;
     if (scene) update.scene = /^none\.?$/i.test(scene) ? '' : scene;
     if (facts.length) update.facts = facts;
     if (omitted) update.omitted = omitted;
     if (arc) update.arc = /^none\.?$/i.test(arc) ? '' : arc;
-    if (omitted && !facts.length && !Object.keys(changes).length) throw new Error(t`No valid memory changes.`);
+    if ((omitted || skipped) && !timeline.length && !facts.length && !Object.keys(changes).length) {
+        throw new Error(t`No valid memory changes.`);
+    }
     return update;
 }

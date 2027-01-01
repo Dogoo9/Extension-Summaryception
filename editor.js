@@ -308,8 +308,9 @@ export function bindEditor(engine, el, action, tabs) {
                 next = edit(next, pins.value, readStory(story.value), [...edits.values()]);
             }
             if (originalRows !== undefined && draftRows.value !== originalRows) {
-                if (!draftRows.value.trim() && !confirm(tr`Remove all timeline events from this memory?`)) return;
                 next = replaceTimeline(next, draftRows.value, target.ctx.chat);
+                if (originalRows && !next.events.some(e => e.timeline?.length)
+                    && !confirm(tr`Remove all timeline events from this memory?`)) return;
             }
             el('save').disabled = true;
             if (next !== target.bank) await engine.save(target, next);

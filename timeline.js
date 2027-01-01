@@ -79,27 +79,33 @@ export function validTimelineEntry(row) {
     }
 }
 
-/** @param {string} text Lines under the Timeline heading. @returns {object[]} */
+// Both input paths validate exactly the same fields. Only the model path
+// handles presentation quirks or recovers from optional malformed rows.
+export function timelineEntry([at, action, ...args]) {
+    const number = /^(?:\[(\d+)\]|#?(\d+))$/.exec(at);
+    const source = Number(number?.[1] ?? number?.[2]);
+    const type = action?.toLowerCase();
+    const [world, value, third, fourth] = args;
+    const row = { source, type };
+    switch (type) {
+        case 'focus': Object.assign(row, { world, place: value, time: third }); break;
+        case 'clock':
+        case 'flashback': Object.assign(row, { world, time: value }); break;
+        case 'advance': Object.assign(row, { world, duration: value }); break;
+        case 'elapsed': Object.assign(row, { name: world, duration: value }); break;
+        case 'present': Object.assign(row, { world, people: split(value) }); break;
+        case 'travel': Object.assign(row, { from: world, world: value, people: split(third), items: split(fourth) }); break;
+    }
+    const arity = type === 'travel' ? [3, 4] : type === 'focus' ? [3] : [2];
+    return arity.includes(args.length) && validTimelineEntry(row) ? row : null;
+}
+
+/** @param {string} text Manually edited timeline. @returns {object[]} */
 export function parseTimeline(text) {
     if (!text || /^none\.?$/i.test(text.trim())) return [];
     return text.split(/\r?\n/).filter(line => line.trim()).map(line => {
-        const [at, action, ...args] = line.trim().replace(/^[-*]\s+/, '').split('|').map(x => x.trim());
-        const number = /^(?:\[(\d+)\]|#?(\d+))$/.exec(at);
-        const source = Number(number?.[1] ?? number?.[2]);
-        const type = action?.toLowerCase();
-        const [world, value, third, fourth] = args;
-        const row = { source, type };
-        switch (type) {
-            case 'focus': Object.assign(row, { world, place: value, time: third }); break;
-            case 'clock':
-            case 'flashback': Object.assign(row, { world, time: value }); break;
-            case 'advance': Object.assign(row, { world, duration: value }); break;
-            case 'elapsed': Object.assign(row, { name: world, duration: value }); break;
-            case 'present': Object.assign(row, { world, people: split(value) }); break;
-            case 'travel': Object.assign(row, { from: world, world: value, people: split(third), items: split(fourth) }); break;
-        }
-        const arity = type === 'travel' ? [3, 4] : type === 'focus' ? [3] : [2];
-        if (!arity.includes(args.length) || !validTimelineEntry(row)) throw new Error(t`Invalid timeline entry. Check the source and fields.`);
+        const row = timelineEntry(line.trim().replace(/^[-*]\s+/, '').split('|').map(x => x.trim()));
+        if (!row) throw new Error(t`Invalid timeline entry. Check the source and fields.`);
         return row;
     });
 }
