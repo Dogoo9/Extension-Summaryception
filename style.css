@@ -264,6 +264,15 @@ dialog.sc-settings::backdrop { background-color: #090b10a8; }
     overflow: auto;
 }
 .sc-settings #sc_edit_timeline { border: 0; color: var(--sc-accent); }
+.sc-settings #sc_timeline .sc-one-world {
+    display: flex;
+    align-items: center;
+    gap: .5em;
+    min-height: 44px;
+    margin: .3em 0 0;
+    cursor: pointer;
+}
+.sc-settings #sc_editor #sc_single_world { min-height: 1em; margin: 0; }
 .sc-settings #sc_edit_timeline > summary { padding-block: .65em; font-size: .93em; }
 .sc-settings #sc_edit_timeline label { color: var(--sc-ink); }
 .sc-settings #sc_timeline_examples code { display: block; white-space: pre-wrap; padding-block: .65em; font-size: .84em; }

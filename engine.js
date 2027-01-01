@@ -1,5 +1,5 @@
 import { bankKey, checkpoint, eligible, getBank, passage, repair, signature } from './memory.js';
-import { limits, namespace, settings } from './settings.js';
+import { contextWindow, limits, namespace, settings } from './settings.js';
 import { instructions, parseUpdate } from './story.js';
 import { assemble, estimate, measure, plan, queryFor } from './recall.js';
 import { cancellable, request } from './connection.js';
@@ -14,8 +14,8 @@ function speakerName(ctx) {
     return ctx.groupId != null ? ctx.characters?.[ctx.characterId]?.name || ctx.name2 || '' : '';
 }
 
-function promptLimits(ctx, config, size = ctx.maxContext) {
-    return { ...limits(config, size), actor: speakerName(ctx) };
+function promptLimits(ctx, config, size) {
+    return { ...limits(config, contextWindow(ctx, size)), actor: speakerName(ctx) };
 }
 
 function register(ctx, text) {
@@ -182,7 +182,7 @@ export class Engine {
         const { chat } = ctx;
         const history = type === 'swipe' ? chat.slice(0, -1) : chat;
         const query = queryFor(history);
-        const budget = promptLimits(ctx, config, size || ctx.maxContext);
+        const budget = promptLimits(ctx, config, size);
         const vectors = budget.recall ? await this.vectors.search(t, query) : [];
         if (!this.current(t) || seq !== this.sequence) return;
         const tokens = ctx.getTokenCountAsync ? text => ctx.getTokenCountAsync(text, 0) : null;
@@ -286,7 +286,8 @@ export class Engine {
                 const target = this.target();
                 if (!target?.config.enabled || job.signal.aborted || (mode === 'auto' && target.config.paused)) break;
                 const { ctx, bank, config } = target;
-                const budget = limits(config, ctx.maxContext);
+                const windowSize = contextWindow(ctx);
+                const budget = limits(config, windowSize);
                 const step = plan(bank, ctx.chat, budget, mode !== 'auto');
                 if (step.to < 0 || (mode === 'catchup' && step.total <= budget.recent)) {
                     if (!count && mode !== 'auto') this.info = 'Nothing to compact. The latest two replies always stay live.';
@@ -297,7 +298,7 @@ export class Engine {
                 const words = Math.max(60, Math.min(Math.floor(budget.story * 0.6), Math.floor(config.summarizerResponseLength * 0.43)));
                 const dialogue = passage(ctx.chat, from, to);
                 const input = instructions(checkpoint(bank), bank.pinned, dialogue, words, continuity(bank, dialogue));
-                if (estimate(input.prompt + input.system) + config.summarizerResponseLength > (ctx.maxContext || 4096)) {
+                if (estimate(input.prompt + input.system) + config.summarizerResponseLength > windowSize) {
                     throw new Error('Passage plus memory exceeds the context. Shorten your notes or increase the context.');
                 }
                 this.info = 'Compacting #' + from + '–' + to + '…';

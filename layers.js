@@ -4,10 +4,22 @@ import { validFact } from './story.js';
 import { timeline, timelineText, parseTimeline, formatTimeline, validTimelineEntry } from './timeline.js';
 import { hierarchy, campaignRequest, mentionsWorld } from './hierarchy.js';
 import { t } from './translate.js';
+import { terms } from './terms.js';
 
 const norm = s => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-export const factId = f => JSON.stringify([f.kind, norm(f.subject), norm(f.key),
-    norm(f.world === '*' && f.kind !== 'canon' ? '' : f.world || '')]);
+// Keep the saved scope for editing and for switching back. A local rule
+// such as Earth/Dock is still specific to the dock in one-world mode.
+function scope(f, singleWorld) {
+    if (!singleWorld || !f.world || f.world === '*') return f.world;
+    const region = f.world.split('/')[1];
+    return region ? '*/' + region : '';
+}
+
+export function factId(f, singleWorld = false) {
+    const world = scope(f, singleWorld);
+    return JSON.stringify([f.kind, norm(f.subject), norm(f.key),
+        norm(world === '*' && f.kind !== 'canon' ? '' : world || '')]);
+}
 const views = new WeakMap();
 
 export function validateLayers(event, hashes) {
@@ -51,7 +63,7 @@ export function replaceTimeline(bank, text, chat) {
 
 function scopedFact(row, clocks) {
     // Portable character facts follow a stable subject across worlds.
-    const world = row.world || (row.kind === 'canon' && clocks.worldAt(row.source));
+    const world = row.world || (row.kind === 'canon' && clocks.sourceWorldAt(row.source));
     const status = clocks.flashbacks.has(row.source) ? 'historical' : row.status;
     if (!world && !status) return row;
     return { ...row, ...(world && { world }), ...(status && { status }) };
@@ -61,9 +73,10 @@ const tentative = fact => ['reported', 'disputed'].includes(fact.status)
     || ['dialogue', 'rumour', 'inference'].includes(fact.authority);
 
 export function layers(bank) {
+    const singleWorld = bank.singleWorld === true;
     const cached = views.get(bank.events);
-    if (cached && cached.count === bank.events.length) return cached;
-    const clocks = timeline(bank.events);
+    if (cached && cached.count === bank.events.length && cached.timeline.singleWorld === singleWorld) return cached;
+    const clocks = timeline(bank.events, singleWorld);
     const tree = hierarchy(bank, clocks);
     const active = new Map();
     const claims = new Map();
@@ -74,7 +87,7 @@ export function layers(bank) {
     const last = new Map();
 
     function change(f, at, writer = false) {
-        const id = factId(f);
+        const id = factId(f, singleWorld);
         const previous = active.get(id);
         const row = { ...f, since: at };
         history.push(row);
@@ -107,8 +120,9 @@ export function layers(bank) {
     for (const e of bank.events) {
         // Prose checkpoints also belong to the world in which they were
         // written. Returning restores its most recent local state.
-        const flashback = !e.edited && (clocks.flashbacks.has(e.to)
-            || (e.timeline?.length && e.timeline.every(r => r.type === 'flashback')));
+        // Timeline rows describe changes, not every message. A flashback
+        // mid-passage must not discard a later return to the present.
+        const flashback = !e.edited && clocks.flashbacks.has(e.to);
         if (!flashback && e.changes) {
             const key = norm(clocks.worldAt(e.to, false));
             if (!stories.has(key)) {
@@ -155,8 +169,8 @@ export function currentStory(bank, actor = '') {
     return story;
 }
 
-export function factLine(f) {
-    const labels = [f.kind, '#' + f.source, f.world, f.writer ? 'writer' : f.authority, f.status,
+export function factLine(f, singleWorld = false) {
+    const labels = [f.kind, '#' + f.source, scope(f, singleWorld), f.writer ? 'writer' : f.authority, f.status,
         f.knownBy?.length ? 'known by ' + f.knownBy.join(', ') : ''];
     return '[' + labels.filter(Boolean).join(' · ') + '] ' + f.subject + ' / ' + f.key + ' — ' + f.value;
 }
@@ -167,10 +181,13 @@ function privateFor(f, actor) {
 
 function allowed(f, view, actor) {
     if (privateFor(f, actor)) return false;
-    if (!f.world) return f.kind !== 'canon' || !view.world;
+    if (!f.world) return view.singleWorld || f.kind !== 'canon' || !view.world;
     if (f.world === '*') return true;
     const [world, region] = f.world.split('/');
-    if (norm(world) !== norm(view.world)) return false;
+    if (!view.world && !region && f.kind !== 'canon' && view.worlds.length === 1) {
+        return norm(world) === norm(view.worlds[0].name);
+    }
+    if (!view.singleWorld && norm(world) !== norm(view.world)) return false;
     const local = view.worlds.find(w => w.name === view.world);
     return !region || norm(local?.place || '') === norm(region);
 }
@@ -216,7 +233,7 @@ export function visibleTimeline(bank, actor) {
     if (!actor) return view.timeline;
     const hidden = new Set(view.history.filter(f => privateFor(f, actor)).map(f => f.source));
     if (!hidden.size || !view.timeline.log.some(row => hidden.has(row.source))) return view.timeline;
-    const filtered = timeline(bank.events.map(e => ({ timeline: e.timeline?.filter(r => !hidden.has(r.source)) })));
+    const filtered = timeline(bank.events.map(e => ({ timeline: e.timeline?.filter(r => !hidden.has(r.source)) })), bank.singleWorld);
     return filtered.world === view.timeline.world ? filtered : timeline([]);
 }
 
@@ -227,7 +244,8 @@ export function blockedSources(bank, query, historical, actor = '') {
     const { timeline: clocks, history, inactive } = view;
     const blocked = historical ? new Set() : new Set(inactive);
     if (!historical) for (const f of overrides(view, actor)) blocked.add(f.source);
-    const allWorlds = historical && campaignRequest(query);
+    const allWorlds = clocks.singleWorld || (historical && campaignRequest(query));
+    if (!historical) for (const source of clocks.flashbacks) blocked.add(source);
     const worlds = new Set([norm(clocks.world)]);
     if (historical && !allWorlds) {
         for (const w of clocks.worlds) if (mentionsWorld(query, w.name)) worlds.add(norm(w.name));
@@ -247,7 +265,7 @@ export function blockedSources(bank, query, historical, actor = '') {
         }
         for (let i = 0; i < bank.hashes.length; i++) {
             const world = clocks.worldAt(i);
-            if ((!historical && clocks.flashbacks.has(i)) || !worlds.has(norm(world))) blocked.add(i);
+            if (!worlds.has(norm(world))) blocked.add(i);
         }
     }
     const other = counterpartFilter(history, query);
@@ -269,6 +287,19 @@ function match(phrase, terms) {
     return parts.filter(word => terms.has(word)).length / parts.length;
 }
 
+function spoken(f) {
+    return f.status === 'reported' && f.authority === 'dialogue'
+        && (f.kind === 'promise' || f.kind === 'relationship');
+}
+
+const kindsByTopic = {
+    promise: /\b(?:promis(?:e[ds]?|ing)|oaths?|vows?|commitments?|owe[ds]?)\b/i,
+    relationship: /\b(?:relationships?|friendships?|trusts?|loyalt(?:y|ies))\b/i,
+    possession: /\b(?:possessions?|inventory|belongings)\b/i,
+    knowledge: /\b(?:secrets?|knows?|knew)\b/i,
+    belief: /\b(?:belie(?:fs?|ves?|ved)|thinks?)\b/i,
+};
+
 // Use the immediate scene to resolve short follow-ups. Avoid bringing the
 // entire cast back just because everybody knows a recurring protagonist.
 export function selectFacts(bank, query, scene, room, actor = '') {
@@ -277,31 +308,60 @@ export function selectFacts(bank, query, scene, room, actor = '') {
     const { facts, claims, timeline: clocks } = view;
     const hidden = overrides(view, actor);
     const disputed = /\b(?:rumou?rs?|claims?|disput\w*|alleg\w*|hearsay|gossip)\b/i.test(query);
-    const candidates = disputed ? [...facts, ...claims] : facts;
+    // A promise is evidence of a commitment even if the speaker might
+    // break it. Preserve the attribution and keep it out of confirmed state.
+    const candidates = [...facts, ...(disputed ? claims : claims.filter(spoken))];
     const other = counterpartFilter(candidates, query);
     const direct = new Set(words(query));
     const recent = new Set(words(scene));
+    const story = currentStory(bank, actor);
+    const anchors = new Set(words([story.Scene, story['Open threads']].filter(Boolean).join(' ')));
+    const cues = terms(query);
+    const frequency = new Map();
     const ranked = [];
     for (const f of candidates) {
         if (hidden.has(f) || !allowed(f, clocks, actor) || other(f)) continue;
+        const hits = [...terms(f.value)].filter(w => cues.has(w) && (w.length >= 4 || /^\d+$/.test(w)));
+        for (const w of hits) frequency.set(w, (frequency.get(w) || 0) + 1);
         const subject = match(f.subject, direct);
         const key = match(f.key, direct);
         const self = actor && norm(f.subject) === norm(actor);
         const nearby = self ? 1 : match(f.subject, recent);
         const topic = match(f.key, recent);
-        const score = subject * 12 + key * 10 + nearby * 5 + topic * 3 + (self ? 2 : 0);
-        const exact = subject === 1 || key === 1;
-        if (score || f.kind === 'canon' || (disputed && claims.includes(f))) ranked.push({ f, score, exact, nearby, topic });
+        const kind = kindsByTopic[f.kind]?.test(query);
+        const anchored = match(f.subject, anchors) === 1 || match(f.key, anchors) === 1;
+        const score = subject * 12 + key * 10 + nearby * 5 + topic * 3 + (self ? 2 : 0) + (kind ? 8 : 0);
+        const exact = subject === 1 || key === 1 || kind;
+        if (score || hits.length || anchored || f.kind === 'canon' || (disputed && claims.includes(f))) {
+            ranked.push({ f, score, exact, nearby, topic, anchored, hits });
+        }
+    }
+    for (const row of ranked) {
+        // A distinctive clue may occur only in the value ("hyacinth"),
+        // while a common word should not recall the entire cast.
+        const clue = row.hits.some(w => frequency.get(w) <= 3);
+        if (clue) {
+            row.score += 9;
+            row.exact = true;
+        }
+        if (row.anchored) row.score += row.f.kind === 'promise' || row.f.kind === 'relationship' ? 3 : 1;
     }
     ranked.sort((a, b) => b.score - a.score || b.f.source - a.f.source);
     const selected = [];
     const directMatch = ranked.some(row => row.exact);
-    for (const { f, exact, nearby, topic } of ranked) {
+    let background = Math.min(960, Math.floor(room * 0.35));
+    for (const { f, score, exact, nearby, topic, anchored } of ranked) {
+        if (!score && f.kind !== 'canon' && !(disputed && claims.includes(f))) continue;
         // A partial match on a shared noun should not fill the prompt with
         // unrelated owners when there is an exact name or item match.
-        if (f.kind !== 'canon' && directMatch && !exact && nearby < 1 && topic < 1) continue;
-        const cost = factLine(f).length + 1;
+        const incidental = !exact && nearby < 1 && topic < 1 && f.kind !== 'canon';
+        if (incidental && directMatch && !anchored) continue;
+        const cost = factLine(f, clocks.singleWorld).length + 1;
         if (cost > room) continue;
+        if (incidental && anchored) {
+            if (cost > background) continue;
+            background -= cost;
+        }
         room -= cost;
         selected.push(f);
     }
@@ -313,6 +373,8 @@ export function continuity(bank, passage) {
     const arc = view.arcs.at(-1)?.title;
     const scene = view.hierarchy.scenes.at(-1)?.title;
     const clocks = timelineText(view.timeline, 840, passage);
-    const facts = selectFacts(bank, passage, '', 1600).map(factLine);
-    if (arc || scene || clocks || facts.length) return { arc, scene, clocks, facts };
+    const facts = selectFacts(bank, passage, '', 1600).map(f => factLine(f, view.timeline.singleWorld));
+    if (arc || scene || clocks || facts.length || bank.singleWorld) {
+        return { arc, scene, clocks, facts, ...(bank.singleWorld && { singleWorld: true }) };
+    }
 }

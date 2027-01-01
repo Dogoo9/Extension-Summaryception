@@ -141,26 +141,31 @@ function accumulate(map, name, amount) {
 /**
  * Replaying a trimmed event array also restores the clocks on its branch.
  * @param {object[]} events Saved episode updates.
+ * @param {boolean} singleWorld Treat the recorded destinations as local places.
  */
-export function timeline(events) {
+export function timeline(events, singleWorld = false) {
     const worlds = new Map(), people = new Map(), items = new Map();
     const anchors = new Map(), offsets = new Map(), ages = new Map();
     const history = [], log = [], warnings = [];
     const rows = events.flatMap(e => e.timeline || []).sort((a, b) => a.source - b.source);
     const historical = new Map(rows.filter(row => row.type === 'flashback').map(row => [row.source, row.world]));
-    let world = '';
+    // The option changes the replay, never the original rows. Give the
+    // unlabelled opening the same scope as the first named location.
+    const first = singleWorld && rows.find(r => r.world && !historical.has(r.source));
+    const home = first ? (first.from && first.from !== '-' ? first.from : first.world) : '';
+    let world = home;
     function entry(map, name, initial) {
         const id = key(name);
         if (!map.has(id)) map.set(id, { name, ...initial });
         return map.get(id);
     }
     function getWorld(name) {
-        return entry(worlds, name, { place: '', time: '' });
+        return entry(worlds, home || name, { place: '', time: '' });
     }
     function locate(map, names, row) {
         for (const name of names) {
             const who = entry(map, name, map === people ? { elapsed: '' } : {});
-            if (row.type === 'travel' && who.world && row.from !== '-' && key(who.world) !== key(row.from)) {
+            if (!singleWorld && row.type === 'travel' && who.world && row.from !== '-' && key(who.world) !== key(row.from)) {
                 warnings.push(t`#${row.source} · ${name} left ${row.from} but was last seen in ${who.world}.`);
             }
             who.world = getWorld(row.world).name;
@@ -170,7 +175,9 @@ export function timeline(events) {
     const seen = new Set();
     for (const row of rows) {
         const { source, type } = row;
-        const id = JSON.stringify(row);
+        // A single time jump can be recorded against both location names.
+        const id = singleWorld && type === 'advance'
+            ? JSON.stringify([source, type, duration(row.duration)]) : JSON.stringify(row);
         if (seen.has(id)) continue;
         seen.add(id);
         if (historical.has(source)) {
@@ -186,13 +193,13 @@ export function timeline(events) {
         }
         if (type === 'travel' && row.from !== '-') getWorld(row.from);
         const local = getWorld(row.world);
-        const localId = key(row.world);
+        const localId = key(local.name);
         if (type === 'focus' || type === 'travel') {
             world = local.name;
-            history.push({ source, world });
+            history.push({ source, world: singleWorld ? row.world : world });
         }
         if (type === 'focus') local.place = row.place === '-' ? '' : row.place;
-        if (type === 'travel') local.place = '';
+        if (type === 'travel') local.place = singleWorld && key(row.world) !== localId ? row.world : '';
         if ((type === 'focus' && row.time !== '-') || type === 'clock') {
             local.time = row.time === '-' ? '' : row.time;
             anchors.set(localId, local.time);
@@ -203,7 +210,7 @@ export function timeline(events) {
         if (type === 'travel') {
             locate(people, row.people, row);
             locate(items, row.items, row);
-            text = [row.from + ' → ' + world, ...row.people, ...row.items].join(' · ');
+            text = [row.from + ' → ' + row.world, ...row.people, ...row.items].join(' · ');
         } else if (type === 'present') {
             locate(people, row.people, row);
             text = [local.name, ...row.people].join(' · ');
@@ -216,7 +223,7 @@ export function timeline(events) {
         }
         log.push({ source, type, text });
     }
-    const worldAt = (source, includeFlashback = true) => {
+    const sourceWorldAt = (source, includeFlashback = true) => {
         if (includeFlashback && historical.has(source)) return historical.get(source);
         let lo = 0, hi = history.length;
         while (lo < hi) {
@@ -226,8 +233,10 @@ export function timeline(events) {
         }
         return history[lo - 1]?.world || '';
     };
-    return { world, worlds: [...worlds.values()], people: [...people.values()], items: [...items.values()],
-        log, warnings, worldAt, flashbacks: new Set(historical.keys()) };
+    // Canon corrections must retain their original scope across mode changes.
+    const worldAt = singleWorld ? () => home : sourceWorldAt;
+    return { world, singleWorld, worlds: [...worlds.values()], people: [...people.values()], items: [...items.values()],
+        log, warnings, worldAt, sourceWorldAt, flashbacks: new Set(historical.keys()) };
 }
 
 /**

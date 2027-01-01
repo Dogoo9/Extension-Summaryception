@@ -3,7 +3,7 @@ import { t as tr } from './translate.js';
 import { bindEditor } from './editor.js';
 import { checkpoint } from './memory.js';
 import { plan } from './recall.js';
-import { clamp, limits, settings } from './settings.js';
+import { clamp, contextWindow, limits, settings } from './settings.js';
 
 const el = id => document.getElementById('sc_' + id);
 const set = (id, text) => { el(id).textContent = text; };
@@ -115,7 +115,7 @@ export function bindUI(engine, root) {
         const config = settings(ctx);
         const t = engine.target();
         const { report, last, job } = engine;
-        const budget = limits(config, ctx.maxContext);
+        const budget = limits(config, contextWindow(ctx));
         const step = t && plan(t.bank, ctx.chat, budget, true);
         const busy = !!job || !!engine.saving;
         const enabled = config.enabled;

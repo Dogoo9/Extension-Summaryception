@@ -266,3 +266,44 @@ test('inspect original passages, claims and world transfers, then correct the ti
     assert.equal(draft.value, '');
     await engine.shutdown();
 });
+
+test('the single-world checkbox changes only this memory on save and can be switched back', async t => {
+    const ctx = context();
+    browser(t, ctx);
+    document.body.innerHTML = await ctx.renderExtensionTemplateAsync('third-party/Extension-Summaryception', 'settings');
+    const engine = new Engine(() => ctx);
+    const original = getBank(ctx);
+    original.hashes = ctx.chat.slice(0, 4).map(signature);
+    original.events.push({
+        from: 0, to: 3, text: 'They walk into the harbour.', changes: { Scene: 'The harbour.' },
+        timeline: parseTimeline('0 | focus | Earth | Dock | 09:00\n3 | travel | Earth | Harbour | Jo, Mara | Map'),
+    });
+    const before = structuredClone(original);
+    bindUI(engine, document.querySelector('.sc-settings'));
+    engine.activate();
+    const el = id => document.getElementById('sc_' + id);
+    const open = async () => {
+        await el('view_database').onclick();
+        el('tab_timeline').click();
+        return el('single_world');
+    };
+    const toggle = await open();
+    assert.equal(toggle.checked, false);
+    toggle.click();
+    el('close').click();
+    assert.equal((await open()).checked, false);
+    assert.equal(ctx.saves, 0);
+    toggle.click();
+    await el('save').onclick();
+    assert.equal(getBank(ctx).singleWorld, true);
+    assert.equal((await open()).checked, true);
+    assert.equal(el('worlds').childElementCount, 1);
+    assert.match(el('worlds').textContent, /Earth.*09:00.*Harbour/);
+    toggle.click();
+    await el('save').onclick();
+    assert.deepEqual(getBank(ctx), before);
+    assert.equal(layers(getBank(ctx)).timeline.worlds.length, 2);
+    assert.equal(ctx.saves, 2);
+    assert.equal(ctx.calls.length, 0);
+    await engine.shutdown();
+});

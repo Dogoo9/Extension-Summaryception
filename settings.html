@@ -171,6 +171,11 @@
         </div>
         <div role="tabpanel" id="sc_timeline" aria-labelledby="sc_tab_timeline" hidden>
             <strong data-i18n="Worlds and clocks">Worlds and clocks</strong>
+            <label class="sc-one-world">
+                <input type="checkbox" id="sc_single_world" aria-describedby="sc_single_world_hint">
+                <span data-i18n="One world for this chat">One world for this chat</span>
+            </label>
+            <small class="sc-hint" id="sc_single_world_hint" data-i18n="Treat world changes as local travel and share one clock.">Treat world changes as local travel and share one clock.</small>
             <details id="sc_warnings" class="sc-notice" hidden>
                 <summary data-i18n="Review timeline warnings">Review timeline warnings</summary>
                 <ul id="sc_warning_list"></ul>

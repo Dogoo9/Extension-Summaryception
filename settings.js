@@ -41,6 +41,21 @@ export function settings(ctx) {
     return config;
 }
 
+/**
+ * @param {object} ctx SillyTavern context. maxContext tracks the text completion slider.
+ * @param {number} [promptSize] Host's generation-specific allowance after reserving the reply.
+ * @returns {number} Available tokens for this operation.
+ */
+export function contextWindow(ctx, promptSize) {
+    const chatSize = ctx.mainApi === 'openai' ? ctx.chatCompletionSettings?.openai_max_context : undefined;
+    for (const value of [promptSize, chatSize, ctx.maxContext]) {
+        if (typeof value !== 'number' && typeof value !== 'string') continue;
+        const size = Number(value);
+        if (Number.isSafeInteger(size) && size > 0) return size;
+    }
+    return 4096;
+}
+
 export function limits(config, maxContext) {
     const window = Math.max(1, Number(maxContext) || 4096);
     const recent = clamp(config.recent, 1, Math.floor(window * 0.4));

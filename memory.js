@@ -163,10 +163,19 @@ export function repair(bank, chat) {
 export function edit(bank, pinned, story, amendments = []) {
     const to = bank.hashes.length - 1;
     const events = bank.events.slice();
+    const before = checkpoint(bank);
+    const changes = {};
     if (events.at(-1)?.edited && events.at(-1).to === to) {
-        amendments = [...(events.pop().amendments || []), ...amendments];
+        const previous = events.pop();
+        amendments = [...(previous.amendments || []), ...amendments];
+        Object.assign(changes, previous.changes);
     }
-    const changes = Object.fromEntries(sections.map(key => [key, story[key] || '']));
+    // Copying an unchanged section would reassign its world and audience
+    // when switching between a shared timeline and separate worlds.
+    for (const key of sections) {
+        const value = story[key] || '';
+        if (value !== (before[key] || '').trim()) changes[key] = value;
+    }
     const entry = { from: to, to, changes, edited: true };
     if (amendments.length) entry.amendments = amendments;
     validateLayers(entry, bank.hashes);
@@ -176,6 +185,7 @@ export function edit(bank, pinned, story, amendments = []) {
 
 export function validateImport(data, chat) {
     if (![6, 7, 8].includes(data?.version) || typeof data.pinned !== 'string' || !Array.isArray(data.hashes)
+        || (data.singleWorld !== undefined && typeof data.singleWorld !== 'boolean')
         || !Array.isArray(data.events) || !Array.isArray(data.legacy)) throw new Error(t`Select a Summaryception 6, 7 or 8 backup.`);
     if (data.hashes.length > chat.length || data.hashes.some((h, i) => h !== null && h !== signature(chat[i]))) {
         throw new Error('The backup belongs to a different history. Import Markdown instead.');
@@ -200,5 +210,6 @@ export function validateImport(data, chat) {
         for (let i = entry.from; i <= entry.to; i++) covered.add(i);
     }
     if (data.hashes.some((hash, i) => hash && !covered.has(i))) throw new Error('Missing source events.');
-    return { version: 8, pinned: data.pinned, hashes: data.hashes, events: data.events, legacy: data.legacy };
+    return { version: 8, pinned: data.pinned, hashes: data.hashes, events: data.events, legacy: data.legacy,
+        ...(data.singleWorld && { singleWorld: true }) };
 }

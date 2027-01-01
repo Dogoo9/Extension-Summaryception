@@ -78,8 +78,8 @@ function episode(e, clock) {
     // The caption of a transfer can contain the rules of both places.
     // Keep it in the archive but never present it as local evidence.
     for (const row of e.timeline || []) {
-        if (row.world) track(row.world);
-        if (row.type === 'travel') track(row.from);
+        if (!clock.singleWorld && row.world) track(row.world);
+        if (!clock.singleWorld && row.type === 'travel') track(row.from);
         if (row.type === 'flashback' || clock.flashbacks.has(row.source)) historical = true;
     }
     const mixed = worlds.size > 1;
@@ -117,8 +117,9 @@ function startsArc(group, next) {
 export function hierarchy(bank, timelineView) {
     const { events } = bank;
     const cached = views.get(events);
-    if (cached && cached.length === events.length && cached.timelineView === timelineView) return cached.view;
-    const clock = timelineView ?? timeline(events);
+    if (cached && cached.length === events.length && cached.timelineView === timelineView
+        && cached.singleWorld === bank.singleWorld) return cached.view;
+    const clock = timelineView ?? timeline(events, bank.singleWorld);
     const episodes = [];
     let previous;
     for (const event of events) {
@@ -147,7 +148,7 @@ export function hierarchy(bank, timelineView) {
         arcs.push(parent(4, volumes, strand[0].arc));
     }
     const view = { episodes, scenes, chapters, arcs, campaign: parent(5, arcs), world: clock.world };
-    views.set(events, { view, timelineView, length: events.length });
+    views.set(events, { view, timelineView, length: events.length, singleWorld: bank.singleWorld });
     return view;
 }
 

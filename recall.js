@@ -1,6 +1,7 @@
 // Local retrieval over intact dialogue AND episode text. Nothing in the
 // inverted index is written to metadata or sent to an embedding service.
 import { campaignRequest, searchHierarchy } from './hierarchy.js';
+import { terms } from './terms.js';
 import { timelineText } from './timeline.js';
 import { blockedSources, layers, factLine, selectFacts, visibleTimeline } from './layers.js';
 import { checkpoint, eligible, speaker } from './memory.js';
@@ -39,17 +40,6 @@ export function plan(bank, chat, limits, manual = false) {
     return result;
 }
 
-const stop = new Set(('the a an and or if for are is was were of what how when who did does do am i me he she it they us ' +
-    'them their these those we you your his her him its our this that with have has had been there where why about ' +
-    'now then still again please tell remind remember which exactly last next into at as in on so out to from by my can ' +
-    'will should would could but not be up some just any like more all off back').split(' '));
-
-function terms(text) {
-    const words = text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]{2,}/gu) || [];
-    return new Set(words.filter(w => !stop.has(w)).map(w =>
-        /^(believes|believed|beliefs?|believing)$/.test(w) ? 'believe' : w));
-}
-
 export function episodeRows(bank) {
     return [...bank.events, ...bank.legacy].filter(e => e.text).map(e => ({
         id: messageSignature({ name: String(e.from), mes: e.text, swipe_id: e.to }),
@@ -85,29 +75,47 @@ function buildIndex(bank, chat) {
         add(row, context.filter(Boolean).join(' '));
     }
     const bySource = new Map();
+    const speakers = new Set();
     for (let i = 0; i < bank.hashes.length; i++) {
         if (!bank.hashes[i] || !eligible(chat[i])) continue;
+        speakers.add(speaker(chat[i]));
         const item = { raw: true, from: i, to: i, text: speaker(chat[i]) + ': ' + chat[i].mes.trim() };
         bySource.set(i, item);
         add(item);
     }
-    const value = { chat, events: bank.events, legacy: bank.legacy, rows, postings, documents, bySource };
+    const speakerWords = terms([...speakers].join(' '));
+    const value = { chat, events: bank.events, legacy: bank.legacy, rows, postings, documents, bySource, speakerWords };
     indexes.set(bank, value);
     return value;
 }
 
 function excerpt(text, query, max) {
     if (text.length <= max) return text;
-    const lower = text.toLowerCase();
-    let start = 0;
-    for (const word of query) {
-        const at = lower.indexOf(word);
-        if (at >= 0) {
-            start = Math.max(0, Math.min(text.length - max, at - Math.floor(max / 3)));
-            break;
-        }
+    if (max < 6) return '…';
+    // Locate both mentions of the strongest cue in the original string.
+    // A linked answer may only use a pronoun, with its outcome at the end.
+    const priority = new Map(query.map((word, i) => [word, i]));
+    let best = Infinity, first = 0, last = text.length;
+    for (const match of text.matchAll(/[\p{L}\p{M}\p{N}]{2,}/gu)) {
+        const rank = priority.get(match[0].normalize('NFKC').toLowerCase());
+        if (rank === undefined || rank > best) continue;
+        if (rank < best) first = match.index;
+        best = rank;
+        last = match.index;
     }
-    return (start ? '…' : '') + text.slice(start, start + max).trim() + (start + max < text.length ? '…' : '');
+    const start = (at, size, span = 0) => Math.max(0, Math.min(text.length - size, at - Math.floor((size - span) / 3)));
+    const clip = (at, size) => text.slice(at, at + size).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '').trim();
+    if (first === last && first < max / 4) last = text.length;
+    if (last - first > max * 2 / 3) {
+        // Keep both fragments within a single quote, including the ellipses.
+        const head = Math.floor((max - 3) * 0.4);
+        const tail = max - 3 - head;
+        const a = start(first, head);
+        const b = start(last, tail);
+        return (a ? '…' : '') + clip(a, head) + '…' + clip(b, tail) + (b + tail < text.length ? '…' : '');
+    }
+    const at = start(first, max - 2, last - first);
+    return (at ? '…' : '') + clip(at, max - 2) + (at + max - 2 < text.length ? '…' : '');
 }
 
 // Find the following reply to an earlier exchange even if the question
@@ -148,7 +156,7 @@ export function retrieve(bank, chat, query, vectorIds = [], facts = [],
         }
         return true;
     };
-    const { postings, rows, documents, bySource } = buildIndex(bank, chat);
+    const { postings, rows, documents, bySource, speakerWords } = buildIndex(bank, chat);
     const weights = new Map();
     const collect = (text, strength) => {
         for (const word of terms(text)) {
@@ -159,13 +167,26 @@ export function retrieve(bank, chat, query, vectorIds = [], facts = [],
         }
     };
     collect(query, 1);
+    // In a short chat the central object may occur in more than a quarter
+    // of the dialogue. Keep the least common explicit cue in that case.
+    if (!weights.size) {
+        let best, count = documents;
+        for (const word of terms(query)) {
+            const frequency = postings.get(word)?.length;
+            if (speakerWords.has(word) || !(frequency < count)) continue;
+            best = word;
+            count = frequency;
+        }
+        if (best) weights.set(best, 1 / Math.sqrt(count));
+    }
     const direct = [...weights.keys()];
     // Names and subjects from the recent scene can resolve short follow-ups.
     let visible = 0;
-    for (let i = chat.length - 1; i >= bank.hashes.length && visible < 4; i--) {
+    const depth = direct.length ? 4 : 8;
+    for (let i = chat.length - 1; i >= bank.hashes.length && visible < depth; i--) {
         const m = chat[i];
         if (!eligible(m)) continue;
-        collect(speaker(m) + ' ' + m.mes.slice(-600), 0.12);
+        collect(speaker(m) + ' ' + m.mes.slice(-600), visible < 4 ? 0.12 : 0.05);
         visible++;
     }
     const scores = new Map();
@@ -272,14 +293,14 @@ export function assemble(bank, chat, limits, query = queryFor(chat), vectorIds =
     const privateTitle = limits.actor && arc && report.inactiveSources.some(i => i >= arc.from && i <= arc.to);
     const currentArc = !privateTitle && arc?.arc;
     const arcLine = currentArc ? 'Current arc · ' + currentArc + '\n' : '';
-    const factHeading = 'Current facts (beliefs belong to the named character)\n';
+    const factHeading = 'Current facts (beliefs are personal, reported speech is unverified)\n';
     const full = markdown(story);
     // Reserve space for an intact scene even under pressure from a large cast.
     const factRoom = Math.max(0, Math.floor(room * 0.4), room - full.length - heading.length);
     const space = factRoom - factHeading.length - arcLine.length - 2;
     const clocks = timelineText(visibleTimeline(bank, limits.actor), Math.min(850, Math.floor(space * 0.45)), query);
     const facts = selectFacts(bank, query, scene, space - clocks.length - 1, limits.actor);
-    const records = [clocks, ...facts.map(factLine)].filter(Boolean);
+    const records = [clocks, ...facts.map(f => factLine(f, view.timeline.singleWorld))].filter(Boolean);
     const factBlock = (arcLine.length <= factRoom ? arcLine : '')
         + (records.length ? factHeading + records.join('\n') : '');
     if (factBlock) room -= factBlock.length + 1;

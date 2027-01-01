@@ -10,6 +10,8 @@ In local checks the structured run included all 45 targets at each length and bu
 
 The offline suite also covers a 1,200-message branch with 23 travellers, separate versions of a character, a cross-world semantic match and a 600-token estimated memory limit in `tests/ensemble.test.js`. The scripted round trip in `tests/world-memory.test.js` goes through the compaction engine, then checks reload, edits, clock replay and a return to the previous world. Tests use synthetic chats and scripted answers.
 
+The 49–51 message cases in `tests/continuity.test.js`, `tests/one-world.test.js`, `tests/excerpts.test.js` and `tests/window.test.js` cover short follow-ups, spoken commitments, long replies, a local move mislabelled as a transfer and switching between API context sizes. They also check that changing world modes preserves original scopes, corrections and speaker restrictions.
+
 For model testing, `node bench/prompts.mjs /tmp/sc-prompts` emits the current compaction and recall prompts. Use the target model's own chat template and check exact message references as well as story quality. A preliminary Gemma 3 4B CPU experiment with an earlier version of the v7 prompt produced malformed sections and unreliable citations. The final prompt still needs a live model evaluation.
 
 ## Historical version 5.8 and 6.0 comparison

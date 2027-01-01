@@ -200,6 +200,7 @@ export function bindEditor(engine, el, action, tabs) {
     const pins = el('pins');
     const story = el('story');
     const draftRows = el('timeline_draft');
+    const singleWorld = el('single_world');
     const status = el('edit_status');
     const subject = el('subject');
     const validity = el('validity');
@@ -259,6 +260,7 @@ export function bindEditor(engine, el, action, tabs) {
         if (!t || !engine.current(t)) throw new Error('Chat changed. Reopen memory.');
         target = t;
         view = layers(t.bank);
+        singleWorld.checked = t.bank.singleWorld === true;
         originalStory = markdown(checkpoint(t.bank));
         pins.value = draft?.pinned ?? t.bank.pinned;
         story.value = draft?.story ?? originalStory;
@@ -311,6 +313,10 @@ export function bindEditor(engine, el, action, tabs) {
                 next = replaceTimeline(next, draftRows.value, target.ctx.chat);
                 if (originalRows && !next.events.some(e => e.timeline?.length)
                     && !confirm(tr`Remove all timeline events from this memory?`)) return;
+            }
+            if (singleWorld.checked !== Boolean(next.singleWorld)) {
+                next = { ...next, version: 8, singleWorld: singleWorld.checked };
+                if (!singleWorld.checked) delete next.singleWorld;
             }
             el('save').disabled = true;
             if (next !== target.bank) await engine.save(target, next);

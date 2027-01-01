@@ -31,6 +31,10 @@ Ask “What happened during Departure?” to recall a named arc. Ask “Where di
 
 ## Worlds, clocks and travellers
 
+If the story stays in one universe but a move across town was recorded as a world change, open `/sc-db` → **Timeline**, tick **One world for this chat** and choose **Save memory**. Earlier locations and the opening turns become eligible for recall on one clock. This reuses the existing records without another model call. Regional rules, flashbacks and character knowledge still apply.
+
+The option starts off. Leave it off for genuine dimension transfers. Switching it off again replays the original timeline with separate clocks. If only one transfer is wrong in a multi-world story, correct that row with **Edit timeline** instead.
+
 **Timeline → Edit timeline** replaces the timeline on save. Use the source number from the original passage. The following example starts at the dock, sends Mara and a key to Vale, and brings Mara home alone.
 
 ```text
@@ -70,6 +74,8 @@ The same subject, kind, key and scope update one record. Stable names like `Mara
 
 The model can record identity, physical condition, state of mind, knowledge, beliefs, relationships, possessions, promises, history, presence, other state and canon. Dialogue, rumours and inferences stay separate from established world facts. A character's belief or knowledge can still be recorded as their own. Ask about a rumour or disputed claim to include it with a label. Clear a current value in **Facts** to retire it or correct it and save. Edit **Story** too if the prose repeats an error.
 
+Spoken promises and relationship statements can appear in ordinary recall as **reported**. For short follow-ups, Summaryception checks the current scene, open threads and recent dialogue for clues. It can also match a distinctive detail in the value of a record, such as the flower someone promised to bring.
+
 When a group speaker is identified, the extension filters private facts and their sources for that speaker. A single card can narrate multiple characters and receives labelled knowledge. Treat these labels as roleplay guidance. Live dialogue, pins, generated prose, other extensions and misattributed sources can still reveal secrets.
 
 Ordinary dialogue can omit the timeline. Summaryception accepts common no-change markers, Markdown tables and explicit durations such as `10 minutes`. It skips malformed optional rows with a count in Overview when the passage still has a usable update. Review the saved passage in **History** and correct missing clocks in **Timeline**.
@@ -86,6 +92,8 @@ An incomplete story, invalid timeline source or broken transfer or flashback lea
 | Shared with VectHare | 3,800 | 3,800 |
 
 Targets are in tokens. The recent target scales down to 40% of the context and includes a small margin before automatic compaction. A long exchange can exceed the target. Summaryception scales its story and evidence allowances proportionally to fit one eighth of context and the shared limit. The shared limit itself scales down to one sixth of context. The tokenizer checks the assembled memory when available. Previews use a four-characters-per-token estimate.
+
+Preview and compaction use the active API's context setting. During generation, SillyTavern's prompt allowance takes precedence when available.
 
 VectHare 2.3.1-alpha uses the remaining allowance for cached and new lore, recalled dialogue and its semantic World Info. Duplicate evidence and superseded sources may be skipped. Set **Shared with VectHare** to 0 for separate limits. Character cards, native World Info, system prompts, formatting and the reply need additional space.
 
